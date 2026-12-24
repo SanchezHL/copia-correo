@@ -19,6 +19,7 @@ class Liberar(base.Pruebas):
             "INBOX.Sent": [(base.correo(6), "\\Seen", VIEJA)],
         })
         self.copiar()
+        self.origen.condstore = True
         self.destino = self.tmp / "a@b.c"
         self.dirs = {c["nombre"]: c["dir"] for c in liberar.inventario(self.destino)}
 

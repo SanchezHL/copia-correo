@@ -199,7 +199,6 @@ def _seguros(buzon, carpeta, claves, f, validez, presentes, vistas):
         momento = momento if isinstance(momento, float) else None
         if pasa(f, momento, "\\seen" in flags, "\\flagged" in flags, ficha["bytes"]):
             candidatos.append((uid, clave, ficha, ahora))
-    huellas = cc.huellas_por_uid(buzon, [c[0] for c in candidatos])
     with ThreadPoolExecutor(16) as hilos:
         sanos = list(hilos.map(lambda c: _asegurar(carpeta, c[2]), candidatos))
     seguros, dudosos = [], 0
@@ -207,22 +206,10 @@ def _seguros(buzon, carpeta, claves, f, validez, presentes, vistas):
     marcas.update({clave: ahora["flags"] for _, clave, _, ahora in candidatos})
     cc.escribir_json(carpeta / "marcas.json", marcas)  # las de ahora, para devolverlos igual
     for (uid, clave, ficha, ahora), sano in zip(candidatos, sanos):
-        if sano:  # que sea el mismo correo, no otro con el mismo número
-            cuerpo_copia = (carpeta / f"{clave}.eml").read_bytes()
-            mia = cc.huella_mensaje(cuerpo_copia, len(cuerpo_copia), ficha["fecha"])
-            suya = huellas.get(uid, (None,))[0]
-            if len(mia) == 3:
-                sano = mia == suya
-            else:  # sin Message-ID no hay otra forma de saber que es el mismo
-                entero = buzon.mensaje(uid)
-                sano = entero is not None and hashlib.sha256(entero).hexdigest() == ficha["sha256"]
-        # una copia más corta de lo que declara el servidor puede estar cortada
-        if sano and (ahora["tamano"] or 0) > ficha["bytes"]:
-            sano = False
-        if sano and (ahora["tamano"] != ficha["bytes"]
-                     or cc.instante(ahora["fecha"]) != cc.instante(str(ficha["fecha"]))):
-            cuerpo = buzon.mensaje(uid)  # no cuadra: se compara el contenido entero
-            sano = cuerpo is not None and hashlib.sha256(cuerpo).hexdigest() == ficha["sha256"]
+        if sano:
+            cuerpo = buzon.mensaje(uid)
+            sano = (cuerpo is not None and ahora["tamano"] == len(cuerpo)
+                    and hashlib.sha256(cuerpo).hexdigest() == ficha["sha256"])
         if sano:
             seguros.append((uid, clave, ficha))
         else:
@@ -287,6 +274,28 @@ def _anotar_borrados(carpeta, tramo, siguen, lote, balance):
         c for c in _leer_json(carpeta / "presentes.json", []) if c not in idos])
 
 
+def _revision(m, uid, filtro):
+    estado, datos = m.uid("FETCH", str(uid), "(UID FLAGS MODSEQ)")
+    if estado != "OK":
+        raise RuntimeError("No se pudieron comprobar las marcas")
+    for linea in datos:
+        if not linea or not isinstance(linea, bytes):
+            continue
+        if not re.search(rb"\bUID " + str(uid).encode() + rb"\b", linea):
+            continue
+        flags = re.search(rb"FLAGS \(([^)]*)\)", linea)
+        revision = re.search(rb"MODSEQ \((\d+)\)", linea)
+        if not flags or not revision:
+            continue
+        marcas = flags[1].lower().split()
+        if (b"\\deleted" in marcas or b"\\draft" in marcas
+                or (filtro["conservar_destacados"] and b"\\flagged" in marcas)
+                or (filtro["solo_leidos"] and b"\\seen" not in marcas)):
+            return None
+        return revision[1].decode("ascii")
+    raise RuntimeError("Sin MODSEQ verificable. Se conserva el correo")
+
+
 def liberar(buzon, origen, claves, f, progreso=None, parar=None, vistas=None):
     """claves: lo que devolvió elegidos(). vistas: {(dir, clave): sha256} de lo que
     el usuario vio contado. Devuelve el balance."""
@@ -326,16 +335,28 @@ def liberar(buzon, origen, claves, f, progreso=None, parar=None, vistas=None):
             estado, _ = buzon.m.select(cc.comillas(datos["nombre_imap"]))
             if estado != "OK" or buzon._validez() != validez:
                 raise RuntimeError("la carpeta ha cambiado en el servidor")
-            for i in range(0, len(seguros), LOTE):
+            if b"CONDSTORE" not in capacidades(buzon):
+                raise RuntimeError("Servidor sin CONDSTORE. Limpieza suspendida")
+            for i in range(len(seguros)):
                 if parar and parar():
                     balance["parado"] = True
                     break
-                tramo = seguros[i:i + LOTE]
+                tramo = seguros[i:i + 1]
+                revision = _revision(buzon.m, tramo[0][0], f)
+                if revision is None:
+                    balance["dudosos"] += 1
+                    continue
                 uids = [u for u, _, _ in tramo]
                 conjunto = ",".join(map(str, uids))
                 _anotar(carpeta, [c for _, c, _ in tramo], lote, "pendiente")
                 pedido = tramo  # desde aquí, hasta comprobarlo, no se sabe cómo ha quedado
-                estado, _ = buzon.m.uid("STORE", conjunto, "+FLAGS.SILENT", r"(\Deleted)")
+                buzon.m.response("MODIFIED")
+                estado, _ = buzon.m.uid("STORE", conjunto, f"(UNCHANGEDSINCE {revision})",
+                                        "+FLAGS.SILENT", r"(\Deleted)")
+                if any(buzon.m.response("MODIFIED")[1] or []):
+                    pedido = None
+                    balance["dudosos"] += 1
+                    continue
                 if estado != "OK":
                     raise RuntimeError("el servidor no deja marcar los correos")
                 estado, _ = buzon.m.uid("EXPUNGE", conjunto)

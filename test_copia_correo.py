@@ -102,6 +102,7 @@ class Manejador(socketserver.StreamRequestHandler):
                     self.responder("* SEARCH " + " ".join(
                         str(n) for n, m in enumerate(mensajes, 1) if m is not None))
                 elif sub.upper() == "STORE":
+                    args = re.sub(r"\(UNCHANGEDSINCE \d+\) ", "", args)
                     uids, signo, _ = args.split(" ", 2)
                     self.server.ordenes.append("STORE" + signo[0])
                     for uid in map(int, uids.split(",")):
@@ -142,7 +143,7 @@ class Manejador(socketserver.StreamRequestHandler):
                             self.responder(f"* {uid} FETCH (X-GM-MSGID {ident} UID {uid})")
                         else:
                             self.responder(
-                                f'* {uid} FETCH (UID {uid} FLAGS ({flags}) INTERNALDATE '
+                                f'* {uid} FETCH (UID {uid} FLAGS ({flags}) MODSEQ (45) INTERNALDATE '
                                 f'"{fecha}" RFC822.SIZE {len(cuerpo)})')
             elif orden == "LOGOUT":
                 self.responder("* BYE")

@@ -1261,7 +1261,7 @@ def _restaurar(equipo, buzon, origen, aviso, solo_ultima, progreso, parar, solo=
             avance["hechos"] += len(copia) - len(faltan)
 
             pendientes = []
-            for ficha, _, _ in faltan:
+            for ficha in faltan:
                 if parar and parar():
                     raise Cancelado()
                 avance["hechos"] += 1
