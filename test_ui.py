@@ -84,9 +84,15 @@ class Falsa:
     def mirar_copia(self, carpeta):
         return {"carpeta": carpeta, "correo": "a@b.c", "hay_ultima": True, "ultima": 5, "todo": 6}
 
+    def actualizar_indice(self, carpeta):
+        return {"nuevos": 0}
+
+    def consultar_indice(self, carpeta, filtros):
+        return self.buscar(filtros)
+
     def buscar(self, datos):
-        return {"total": 1, "carpetas": [{"id": "INBOX_1", "nombre": "Entrada", "n": 3}], "correos": [
-            {"dir": "INBOX_1", "carpeta": "Entrada", "clave": "7-1", "borrado": True,
+        return {"total": 1, "carpetas": [{"id": "INBOX_1", "nombre": "Entrada", "partes": ["INBOX"], "n": 3}], "correos": [
+            {"dir": "INBOX_1", "carpeta": "Entrada", "clave": "7-1", "borrado": True, "bytes": 512,
              "fecha": "2026-03-12T10:00", "de": "<img src=x onerror=alert(1)>", "asunto": "Factura"}]}
 
     def restaurar(self, datos):
@@ -180,11 +186,13 @@ def escenas(falsa, mira, haz):
     r["35"] = mira("q('h1').textContent")
     inicio(buzones=[buzon()])
     ir("buscar")
-    haz("q('#correos input').click(); q('#recuperar').click()")
+    haz("q('[data-accion=buscar]').click()")
+    haz("q('#a-lista input').click(); q('#a-rec').click()")
     r["busca"] = mira("[visible(q('#ojo')), visible(q('.opciones')), q('#devolver').textContent]")
     inicio(buzones=[buzon()])
     ir("buscar")
-    r["html"] = mira("[todos('#correos img').length, q('#correos b').textContent]")
+    haz("q('[data-accion=buscar]').click()")
+    r["html"] = mira("[todos('#a-lista img').length, q('#a-lista strong').textContent]")
     falsa.escena({"buzones": [buzon(copiando=True)] * 12})
     haz("buzones()")
     haz("q('#app').scrollTop = 400; buzones(true)")
