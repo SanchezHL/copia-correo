@@ -1502,6 +1502,27 @@ class Api(extras_api.Extras):
         return {"correo": buzon["correo"], "carpetas": carpetas, "sucesos": historial.leer(ident)}
 
     # --- dentro de la copia --------------------------------------------------
+    def actualizar_indice(self, carpeta):
+        import indice_local
+        try:
+            self._avance_indice = 0
+            n = indice_local.actualizar(ruta_larga(carpeta),
+                progreso=lambda n: setattr(self, "_avance_indice", n))
+            return {"nuevos": n}
+        except Exception as error:
+            log.exception("indexar")
+            return {"error": f"No se actualizó el índice. {error}"}
+
+    def progreso_indice(self):
+        return getattr(self, "_avance_indice", 0)
+
+    def consultar_indice(self, carpeta, filtros):
+        import indice_local
+        try:
+            return indice_local.consultar(ruta_larga(carpeta), filtros)
+        except Exception as error:
+            return {"error": str(error)}
+
     def buscar(self, datos):
         origen = ruta_larga(str(datos.get("carpeta", "")))
         if not str(datos.get("carpeta", "")) or not any(nas.metas(origen)):
