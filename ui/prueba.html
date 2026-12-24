@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="es" data-brand="ts">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<title>Thebits Mail Backup</title>
+<link rel="stylesheet" href="marca.css">
+<link rel="stylesheet" href="app.css">
+<style>
+#lado,#atras,#a-nas,#a-rec,#archivo [data-op],#a-lista input {display:none!important}
+#archivo {height:calc(100vh - 116px)}
+</style></head>
+<body>
+<nav id="lado" aria-label="Secciones">
+  <button type="button" id="pliega" data-nombre="Desplegar el menú" aria-label="Plegar o desplegar el menú"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M10 5v14"/></svg><span>Plegar</span></button>
+  <button type="button" data-ir="inicio" data-nombre="Inicio" aria-label="Inicio"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z"/></svg><span>Inicio</span></button>
+  <button type="button" data-ir="buzones" data-nombre="Buzones" aria-label="Buzones"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v12H4Z"/><path d="m4 7 8 6 8-6"/></svg><span>Buzones</span></button>
+  <button type="button" data-ir="nuevo" data-nombre="Añadir" aria-label="Añadir"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Añadir</span></button>
+  <button type="button" data-ir="buscar" data-nombre="Buscar" aria-label="Buscar"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Buscar</span></button>
+  <button type="button" data-ir="recuperar" data-nombre="Recuperar" aria-label="Recuperar"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Recuperar</span></button>
+  <button type="button" data-ir="actividad" data-nombre="Actividad" aria-label="Actividad"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><span>Actividad</span></button>
+  <div class="al-final"></div>
+  <button type="button" data-ir="ajustes" data-nombre="Ajustes" aria-label="Ajustes"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Ajustes</span></button>
+  <button type="button" data-ir="ayuda" data-nombre="Ayuda" aria-label="Ayuda"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.2 9a2.9 2.9 0 1 1 4.3 2.6c-1 .6-1.5 1.2-1.5 2.4M12 18h.01"/></svg><span>Ayuda</span></button>
+</nav>
+<div id="resto">
+  <header><div id="atras"></div><img src="logo.svg" alt="Thebits"></header>
+  <main id="app"></main>
+  <footer>© <span id="anio"></span> Thebits Tech Solutions<span id="version"></span><button type="button" class="enlace" id="nueva-v" hidden>Hay una versión nueva</button></footer>
+</div>
+<aside id="cola" aria-label="Cola de tareas" hidden>
+  <button type="button" id="cola-cabeza" aria-expanded="true"><b id="cola-titulo"></b><span aria-hidden="true">▾</span></button>
+  <ul id="cola-lista"></ul>
+</aside>
+<div id="tip" role="tooltip" hidden></div>
+<div id="menu-ctx" role="menu" popover></div>
+
+<dialog id="dlg-opinion" aria-labelledby="t-opinion">
+  <button type="button" class="icono cerrar" data-tip="Cerrar" aria-label="Cerrar" data-cerrar><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  <h2 id="t-opinion">¿Qué mejorarías?</h2>
+  <label class="campo" for="i-opinion" style="text-align:left">Tu opinión, una idea o un fallo</label>
+  <textarea id="i-opinion" rows="5" maxlength="1500"></textarea>
+  <p class="quieta" id="e-opinion" role="status" style="margin-bottom:12px">Se abre tu correo con el mensaje para hola@thebits.net. No se envía nada solo.</p>
+  <div class="fila centro">
+    <button class="btn naranja" type="button" id="enviar-opinion">Abrir mi correo para enviarlo</button>
+    <button class="btn claro" type="button" id="copiar-opinion">Copiar texto</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-correo" aria-labelledby="v-asunto">
+  <button type="button" class="icono cerrar" data-tip="Cerrar" aria-label="Cerrar" data-cerrar><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  <h2 id="v-asunto"></h2>
+  <p id="v-datos"></p>
+  <div id="v-texto" tabindex="0"></div>
+  <p class="error" id="v-fallo" role="alert" hidden></p>
+  <div class="fila centro">
+    <button class="btn naranja" type="button" id="v-restaurar">Recuperar este correo</button>
+    <button class="btn claro" type="button" id="v-abrir">Abrir en mi programa de correo</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-pregunta" aria-labelledby="t-pregunta">
+  <h2 id="t-pregunta"></h2>
+  <p id="p-pregunta"></p>
+  <form method="dialog">
+    <label class="campo" id="c-pregunta" hidden style="text-align:left">Contraseña<input type="password" id="i-pregunta" autocomplete="off"></label>
+    <div class="fila centro">
+      <button class="btn naranja" value="si" id="si-pregunta"></button>
+      <button class="btn claro" value="no" id="no-pregunta" formnovalidate>Volver</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dlg-texto" aria-labelledby="t-texto">
+  <h2 id="t-texto"></h2>
+  <p id="x-texto" hidden></p>
+  <form method="dialog">
+    <input type="text" id="i-texto" maxlength="40" list="l-texto" autocomplete="off" aria-labelledby="t-texto">
+    <select id="s-texto" aria-labelledby="t-texto"></select>
+    <datalist id="l-texto"></datalist>
+    <div class="fila centro"><button class="btn naranja" value="si" id="si-texto"></button><button class="btn claro" value="no" formnovalidate>Volver</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-borrar" aria-labelledby="b-titulo" aria-describedby="b-texto">
+  <h2 id="b-titulo"></h2>
+  <p id="b-texto"></p>
+  <p class="nota"><b>La copia de este ordenador será la única.</b> Si puedes, haz otra de esa carpeta en un disco externo.</p>
+  <p class="quieta" style="margin-bottom:14px">Antes de borrar se copia lo nuevo y se comprueba cada correo.</p>
+  <button class="mantener" type="button" id="mantener">Mantén pulsado para borrar</button>
+  <p class="quieta" id="b-pista" role="status" style="min-height:1.4em"></p>
+  <p class="pie"><button class="btn claro" type="button" data-cerrar id="b-cancelar">Cancelar</button></p>
+</dialog>
+
+<dialog id="dlg-copia" aria-labelledby="q-titulo" aria-describedby="q-texto">
+  <h2 id="q-titulo">¿Borrar la copia?</h2>
+  <p id="q-texto"></p>
+  <p class="nota" id="q-nota" hidden></p>
+  <button class="mantener" type="button" id="q-boton">Mantén pulsado para borrar</button>
+  <p class="quieta" id="q-pista" role="status" style="min-height:1.4em"></p>
+  <p class="pie"><button class="btn claro" type="button" data-cerrar>Volver</button></p>
+</dialog>
+
+<dialog id="dlg-muestra" aria-labelledby="m-titulo">
+  <button type="button" class="icono cerrar" data-tip="Cerrar" aria-label="Cerrar" data-cerrar><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  <h2 id="m-titulo">Se borrarán</h2>
+  <p class="quieta" id="m-cuantos"></p>
+  <ul class="correos" id="m-lista" tabindex="0"></ul>
+</dialog>
+<script src="app.js"></script>
+<script src="liberar.js"></script>
+<script src="extras.js"></script>
+<script src="archivo.js"></script>
+<script src="vistas.js"></script>
+<script src="prueba.js"></script></body>
+</html>

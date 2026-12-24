@@ -155,5 +155,5 @@ async function visor(b) {
   form.onreset=()=>{partes=[];form.oninput();};
   form.oninput=()=>{clearTimeout(espera);pagina=0;espera=setTimeout(buscarPagina,220);};
   await buscarPagina();
-  if (panel.isConnected) actualizar();
+  if (panel.isConnected && !b.demo) actualizar();
 }

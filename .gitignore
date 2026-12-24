@@ -8,3 +8,4 @@ dist/
 *.spec
 docs/mockup/mockup.html
 herramientas/
+.venv-prueba/
