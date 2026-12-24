@@ -1,4 +1,5 @@
 """Lo que la ventana puede pedir. Sin nada de ventanas, para poder probarlo."""
+import archivo_nas as nas
 import contextlib
 import hashlib
 import imaplib
@@ -101,9 +102,9 @@ def mismo_sitio(sitio, buzon):
 def ruta_larga(ruta):
     """Windows corta a los 260 caracteres salvo con este prefijo."""
     texto = os.path.abspath(ruta)
-    if len(texto) < 150 or texto.startswith("\\\\"):
-        return Path(ruta)
-    return Path("\\\\?\\" + texto)
+    if os.name == "nt" and (len(texto) >= 150 or texto.startswith(chr(92)*2)):
+        return extras_api.larga(texto)
+    return Path(ruta)
 
 
 def abrir_sesion(buzon, clave, conexion):
@@ -138,7 +139,7 @@ def solo_en_la_copia(carpeta):
     """Cuántos liberados siguen sin estar en el servidor. Se comparan por contenido:
     al devolverlos vuelven con otro número."""
     fuera, en_servidor = [], set()
-    for meta in carpeta.glob("*/carpeta.json"):
+    for meta in nas.metas(carpeta):
         try:
             presentes = set(json.loads((meta.parent / "presentes.json").read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError):
@@ -208,7 +209,7 @@ def hacer_copia(ident, clave, conexion=cc.conectar, progreso=None, parar=None, p
                 sesion.cerrar()
             if progreso:
                 progreso({"comprobando": True})
-            if any(carpeta.glob("*/liberados.jsonl")):
+            if any(carpeta.rglob("liberados.jsonl")):
                 bz.actualizar(ident, liberados=solo_en_la_copia(carpeta))
             _, octetos, problemas = cc.verificar(carpeta, parar=parar)
             # solo sale a la red de verdad cuando el correo también va por la conexión de verdad
@@ -1064,7 +1065,7 @@ class Api(extras_api.Extras):
             posibles = ([bz.carpeta_de(b) for b in bz.cargar() if b["id"] in ids] if ids
                         else sorted(Path(raiz).iterdir()) if raiz else [])
             copias = [p for p in posibles
-                      if p.is_dir() and any(ruta_larga(p).glob("*/carpeta.json"))]
+                      if p.is_dir() and any(nas.metas(ruta_larga(p)))]
         except OSError:
             copias = []
         if not copias:
@@ -1162,12 +1163,12 @@ class Api(extras_api.Extras):
     def mirar_copia(self, carpeta):
         """Cuántos correos hay en una carpeta de copia."""
         ruta = ruta_larga(str(carpeta))
-        metas = sorted(ruta.glob("*/carpeta.json")) if str(carpeta) else []
+        metas = sorted(nas.metas(ruta)) if str(carpeta) else []
         if not metas and str(carpeta):
             # han elegido la carpeta que contiene las copias
             try:
                 dentro = [p for p in sorted(Path(str(carpeta)).iterdir())
-                          if p.is_dir() and any(ruta_larga(p).glob("*/carpeta.json"))]
+                          if p.is_dir() and any(nas.metas(ruta_larga(p)))]
             except OSError:
                 dentro = []
             if len(dentro) == 1:
@@ -1181,7 +1182,7 @@ class Api(extras_api.Extras):
         hay_ultima = any((m.parent / "presentes.json").exists() for m in metas)
         return {"carpeta": str(carpeta), "correo": bz.correo_de_carpeta(ruta), "hay_ultima": hay_ultima,
                 "ultima": sum(len(cc.fichas_a_restaurar(m.parent, True))
-                              for m in metas if m.parent.name in ultima),
+                              for m in metas if m.parent.relative_to(ruta).as_posix() in ultima),
                 "todo": sum(len(cc.fichas_a_restaurar(m.parent, False)) for m in metas)}
 
     def _cuenta_de(self, correo, servidor, origen):
@@ -1451,7 +1452,7 @@ class Api(extras_api.Extras):
         if not buzon:
             return {"error": "Ese buzón ya no está."}
         carpeta = ruta_larga(bz.carpeta_de(buzon))
-        anotados = {m.parent.name: lb.liberados(m.parent) for m in carpeta.glob("*/carpeta.json")}
+        anotados = {m.parent.relative_to(carpeta).as_posix(): lb.liberados(m.parent) for m in nas.metas(carpeta)}
         ultimo = max((l for d in anotados.values() for l in d.values()), default=None)
         solo = [{"dir": d, "clave": c} for d, lotes in anotados.items()
                 for c, l in lotes.items() if l == ultimo]
@@ -1463,20 +1464,20 @@ class Api(extras_api.Extras):
     def restaurar_plan(self, carpeta):
         """Carpetas de una copia y la fecha de cada correo, para elegir qué devolver."""
         ruta = ruta_larga(str(carpeta))
-        metas = sorted(ruta.glob("*/carpeta.json")) if str(carpeta) else []
+        metas = sorted(nas.metas(ruta)) if str(carpeta) else []
         if not metas:
             return {"error": "En esa carpeta no hay ninguna copia."}
         ultimas = cc.carpetas_de_la_ultima(ruta, metas)
         salida = []
         for meta in metas:
             en_ultima = ({f["clave"] for f in cc.fichas_a_restaurar(meta.parent, True)}
-                         if meta.parent.name in ultimas else set())
+                         if meta.parent.relative_to(ruta).as_posix() in ultimas else set())
             correos = []
             for ficha in cc.fichas_a_restaurar(meta.parent, False):
                 momento = cc.instante(str(ficha["fecha"]))
                 correos.append([momento if isinstance(momento, float) else None,
                                 ficha["clave"] in en_ultima])
-            salida.append({"dir": meta.parent.name, "nombre": buscar._nombre(meta),
+            salida.append({"dir": meta.parent.relative_to(ruta).as_posix(), "partes": nas.segmentos(json.loads(meta.read_text("utf8"))), "nombre": buscar.nombre_de_carpeta(meta),
                            "correos": correos})
         salida.sort(key=lambda c: (c["nombre"] != "Entrada", c["nombre"].casefold()))
         return {"carpetas": salida}
@@ -1503,7 +1504,7 @@ class Api(extras_api.Extras):
     # --- dentro de la copia --------------------------------------------------
     def buscar(self, datos):
         origen = ruta_larga(str(datos.get("carpeta", "")))
-        if not str(datos.get("carpeta", "")) or not any(origen.glob("*/carpeta.json")):
+        if not str(datos.get("carpeta", "")) or not any(nas.metas(origen)):
             return {"error": "La carpeta no está. ¿Está conectado el disco?"}
         return buscar.buscar(origen, str(datos.get("texto", "")), str(datos.get("dir", "")),
                              bool(datos.get("borrados")))

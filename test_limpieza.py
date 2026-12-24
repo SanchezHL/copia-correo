@@ -19,6 +19,7 @@ class Limpieza(base.Pruebas):
             "INBOX.Drafts": [(base.correo(4), "", VIEJA)],
         })
         self.copiar()
+        self.origen.condstore = True
         datos = base.mock.patch.dict(os.environ, {"COPIA_CORREO_DATOS": str(self.tmp / "datos")})
         datos.start()
         self.addCleanup(datos.stop)
@@ -44,6 +45,11 @@ class Limpieza(base.Pruebas):
         suceso = historial.leer("a1")[0]
         self.assertEqual((True, 1, "bien"), (suceso["automatica"], suceso["borrados"], suceso["estado"]))
         self.assertIsNone(self.buzon_guardado["limpieza_previsto"])
+
+    def test_proteccion_desactivada_por_buzon(self):
+        self.buzon_guardado["proteger"] = False
+        self.assertEqual("", app_api.limpiar("a1", "x"))
+        self.assertEqual([3], self.quedan())
 
     def test_se_para_si_va_a_borrar_mucho_mas_de_lo_normal(self):
         self.buzon_guardado["limpieza_previsto"] = -600

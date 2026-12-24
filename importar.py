@@ -4,6 +4,7 @@ Así se ve, se busca y se restaura igual que una copia hecha por el programa. El
 archivo original solo se lee. Todo lo que viene dentro es de fiar lo justo: los
 nombres no se usan como rutas y un correo estropeado no detiene a los demás.
 """
+import archivo_nas as nas
 import base64
 import email
 import email.policy
@@ -305,7 +306,7 @@ def _nombre(camino):
 
 def _carpeta(destino, imap, uso, directorio):
     sitio = destino / directorio
-    sitio.mkdir(exist_ok=True)
+    sitio.mkdir(parents=True, exist_ok=True)
     cc.escribir_json(sitio / "carpeta.json", {"nombre_imap": imap, "delimitador": "/", "uso": uso})
     return {"sitio": sitio, "claves": [], "marcas": {}, "fallos": 0, "bytes": 0,
             "nombre": cc.utf7_imap(imap), "directorio": directorio}
@@ -336,7 +337,7 @@ def importar(ruta, destino, progreso=None, parar=None):
                 cancelado = True
                 break
             imap, uso = _nombre(camino)
-            directorio = cc.nombre_en_disco(imap)
+            directorio = nas.directorio(imap, "/")
             c = carpetas.get(directorio.lower())  # Windows no distingue mayúsculas
             if not c:
                 c = carpetas[directorio.lower()] = _carpeta(destino, imap, uso, directorio)

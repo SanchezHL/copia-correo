@@ -1,6 +1,7 @@
 """Lo que acompaña a la copia: segunda copia, ensayo de recuperación, avisos de
 cambios raros, previsión de disco, límite de velocidad y adjuntos grandes.
 Nada de esto puede hacer fallar una copia."""
+import archivo_nas as nas
 import email
 import email.policy
 import hashlib
@@ -203,7 +204,7 @@ def mudar(origen, destino, cambiar, parar=None, avance=None):
 # --- ensayo de recuperación --------------------------------------------------
 def ensayo(carpeta, cuantos=25, azar=random):
     """Abre correos al azar de la copia y confirma que están enteros y se leen."""
-    todos = [(meta.parent, ficha) for meta in Path(carpeta).glob("*/carpeta.json")
+    todos = [(meta.parent, ficha) for meta in nas.metas(Path(carpeta))
              for ficha in cc.leer_indice(meta.parent).values()]
     elegidos = azar.sample(todos, min(cuantos, len(todos)))
     fallos = []
@@ -293,7 +294,7 @@ class Freno:
 def grandes(carpeta, cuantos=50, minimo=1_000_000):
     """Los correos que más ocupan de la copia."""
     candidatos = []
-    for meta in Path(carpeta).glob("*/carpeta.json"):
+    for meta in nas.metas(Path(carpeta)):
         nombre = buscar.nombre_de_carpeta(meta)
         candidatos += [(f["bytes"], meta.parent, nombre, f) for f in cc.leer_indice(meta.parent).values()
                        if f["bytes"] >= minimo]
@@ -316,7 +317,7 @@ def grandes(carpeta, cuantos=50, minimo=1_000_000):
             adjuntos = [p.get_filename() or "sin nombre" for p in mensaje.iter_attachments()]
         except Exception:
             adjuntos = []
-        salida.append({"dir": directorio.name, "carpeta": nombre, "clave": ficha["clave"],
+        salida.append({"dir": directorio.relative_to(carpeta).as_posix(), "carpeta": nombre, "clave": ficha["clave"],
                        "bytes": octetos, "de": cab.get("de", ""), "asunto": cab.get("asunto", ""),
                        "adjuntos": adjuntos})
     return salida
@@ -404,7 +405,7 @@ def rotar(carpeta, meses, ahora=None, quitar=False, segunda=None):
     hoy = ahora.date().isoformat()
     limite = (ahora - timedelta(days=meses * 30.44)).date().isoformat() if meses else None
     cuantos = octetos = 0
-    for meta in Path(carpeta).glob("*/carpeta.json"):
+    for meta in nas.metas(Path(carpeta)):
         directorio = meta.parent
         try:
             presentes = set(json.loads((directorio / "presentes.json").read_text(encoding="utf-8")))
@@ -422,8 +423,8 @@ def rotar(carpeta, meses, ahora=None, quitar=False, segunda=None):
         cuantos += len(vencidos)
         octetos += sum(indice[k]["bytes"] for k in vencidos)
         if quitar and vencidos:
-            if segunda and (Path(segunda) / directorio.name / "indice.jsonl").is_file():
-                _dar_de_baja(Path(segunda) / directorio.name, vencidos)
+            if segunda and (Path(segunda) / directorio.relative_to(carpeta).as_posix() / "indice.jsonl").is_file():
+                _dar_de_baja(Path(segunda) / directorio.relative_to(carpeta).as_posix(), vencidos)
             _dar_de_baja(directorio, vencidos)
             for k in vencidos:
                 del idos[k]

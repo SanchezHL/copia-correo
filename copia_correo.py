@@ -15,6 +15,7 @@ guardan con la orden "claves", en el Administrador de credenciales de Windows.
 La copia usa EXAMINE y BODY.PEEK: no modifica nada en el servidor.
 Lo que se borre en el servidor después se conserva en la copia.
 """
+import archivo_nas as nas
 import argparse
 import base64
 import errno
@@ -550,7 +551,8 @@ def escribir_json(ruta, datos):
 def copiar_buzon(buzon, destino, aviso=print, progreso=None, parar=None):
     equipo = Equipo(buzon)
     try:
-        return _copiar(equipo, buzon, destino, aviso, progreso, parar)
+        with nas.escritor(destino):
+            return _copiar(equipo, buzon, destino, aviso, progreso, parar)
     finally:
         equipo.cerrar()
 
@@ -651,9 +653,9 @@ def _copiar(equipo, buzon, destino, aviso, progreso, parar):
         comprobar_parada()
         fila = {"carpeta": utf7_imap(nombre), "en_servidor": 0, "copiados": 0,
                 "nuevos": 0, "bytes": 0, "fallos": 0, "tamano_distinto": 0,
-                "directorio": nombre_en_disco(nombre)}
+                "directorio": nas.ruta(destino, nombre, delim)}
         resumen["carpetas"].append(fila)
-        carpeta = destino / nombre_en_disco(nombre)
+        carpeta = destino / fila["directorio"]
         foto = estado(nombre) if condstore else None
         if foto and not foto["HIGHESTMODSEQ"]:
             foto = None
@@ -675,7 +677,7 @@ def _copiar(equipo, buzon, destino, aviso, progreso, parar):
             if not validez:
                 raise RuntimeError("UIDVALIDITY ausente")
             try:
-                carpeta.mkdir(exist_ok=True)
+                carpeta.mkdir(parents=True, exist_ok=True)
             except OSError as error:
                 raise ErrorDisco(f"no se puede escribir en {destino}: {error}") from error
             escribir_json(carpeta / "carpeta.json", {
@@ -772,9 +774,9 @@ def _copiar(equipo, buzon, destino, aviso, progreso, parar):
               + (f"  ERROR: {fila['error']}" if "error" in fila else ""))
     # carpetas borradas o renombradas en el servidor: sus archivos dañados no tienen arreglo
     if carpetas and not buzon.ilegibles:
-        actuales = {nombre_en_disco(n) for n, _ in carpetas}
-        for meta in destino.glob("*/carpeta.json"):
-            if meta.parent.name not in actuales:
+        actuales = {nas.ruta(destino, n, d) for n, d in carpetas}
+        for meta in nas.metas(destino):
+            if meta.parent.relative_to(destino).as_posix() not in actuales:
                 resumen["perdidos"] += dar_de_baja_perdidos(
                     meta.parent, leer_indice(meta.parent), set())
                 escribir_json(meta.parent / "presentes.json", [])
@@ -1123,8 +1125,8 @@ def carpetas_de_la_ultima(origen, metas):
     except (OSError, ValueError, KeyError):
         filas = []
     nombres = {f["directorio"] for f in filas if "directorio" in f}
-    con_liberados = {m.parent.name for m in metas if anotados_como_liberados(m.parent)}
-    return nombres | con_liberados if nombres else {m.parent.name for m in metas}
+    con_liberados = {m.parent.relative_to(origen).as_posix() for m in metas if anotados_como_liberados(m.parent)}
+    return nombres | con_liberados if nombres else {m.parent.relative_to(origen).as_posix() for m in metas}
 
 
 def restaurar_buzon(buzon, origen, aviso=print, solo_ultima=False,
@@ -1150,23 +1152,23 @@ def en_fechas(ficha, entre):
 def _restaurar(equipo, buzon, origen, aviso, solo_ultima, progreso, parar, solo=None,
                entre=(None, None)):
     """Sube al buzón lo que falte. No borra ni duplica."""
-    metas = sorted(origen.glob("*/carpeta.json"))
+    metas = sorted(nas.metas(origen))
     if not metas:
         raise ValueError(f"{origen} no contiene una copia")
     buzon.parar = parar
     if solo is not None:
-        metas = [m for m in metas if m.parent.name in solo]
+        metas = [m for m in metas if m.parent.relative_to(origen).as_posix() in solo]
         # elegir carpetas respeta «como estaba»; elegir correos concretos, no
         solo_ultima = solo_ultima and all(v is None for v in solo.values())
 
     def elegidas(carpeta):
         fichas = fichas_a_restaurar(carpeta, solo_ultima)
-        claves = solo.get(carpeta.name) if solo is not None else None
+        claves = solo.get(carpeta.relative_to(origen).as_posix()) if solo is not None else None
         fichas = fichas if claves is None else [f for f in fichas if f["clave"] in claves]
         return [f for f in fichas if en_fechas(f, entre)]
 
     if solo_ultima:
-        metas = [m for m in metas if m.parent.name in carpetas_de_la_ultima(origen, metas)]
+        metas = [m for m in metas if m.parent.relative_to(origen).as_posix() in carpetas_de_la_ultima(origen, metas)]
     avance = {"hechos": 0, "carpeta": "", "bytes": 0,
               "total": sum(len(elegidas(m.parent)) for m in metas)}
     existentes = dict(buzon.carpetas())

@@ -1,6 +1,7 @@
 """Buscar dentro de una copia. Las cabeceras las anota la copia en el índice; las
 de copias antiguas se leen del .eml una vez y quedan en cabeceras.json (se puede
 borrar). Nunca enseña el HTML de un correo, solo su texto."""
+import archivo_nas as nas
 import email
 import email.policy
 import html
@@ -137,8 +138,8 @@ def buscar(origen, texto="", carpeta="", borrados=False, limite=100):
 def _buscar(origen, texto, carpeta, borrados, limite, hilos):
     palabras = _plano(texto).split()
     hallados, carpetas = [], []
-    for meta in sorted(origen.glob("*/carpeta.json")):
-        directorio, nombre = meta.parent.name, nombre_de_carpeta(meta)
+    for meta in sorted(nas.metas(origen)):
+        directorio, nombre = meta.parent.relative_to(origen).as_posix(), nombre_de_carpeta(meta)
         indice = cc.leer_indice(meta.parent)
         carpetas.append({"id": directorio, "nombre": nombre, "n": len(indice)})
         if carpeta and carpeta != directorio:
@@ -167,7 +168,7 @@ def _buscar(origen, texto, carpeta, borrados, limite, hilos):
 
 def archivo(origen, carpeta, clave):
     """El .eml de ese correo, solo si la copia lo tiene anotado; si no, None."""
-    if carpeta not in {m.parent.name for m in origen.glob("*/carpeta.json")}:
+    if carpeta not in {m.parent.relative_to(origen).as_posix() for m in nas.metas(origen)}:
         return None
     if clave not in cc.leer_indice(origen / carpeta):
         return None

@@ -7,6 +7,7 @@ Es la única parte de la app que borra algo del servidor. Reglas:
 - solo «UID EXPUNGE» de esos correos. Sin UIDPLUS no se borra; nunca EXPUNGE ni CLOSE;
 - antes de borrar se anota en liberados.jsonl, para poder devolverlos;
 - nunca se borran carpetas, y ningún fallo se reintenta a ciegas."""
+import archivo_nas as nas
 import hashlib
 import imaplib
 import json
@@ -54,7 +55,7 @@ def inventario(origen):
 
     Cada correo es [instante o None, bytes, leído, destacado, clave]."""
     salida = []
-    for meta in sorted(origen.glob("*/carpeta.json")):
+    for meta in sorted(nas.metas(origen)):
         datos = _leer_json(meta, None)
         if (not datos or datos.get("uso") in NO_SE_PUEDE
                 or AJENAS.match(str(datos.get("nombre_imap", "")))):
@@ -74,7 +75,7 @@ def inventario(origen):
         nombre = "Entrada" if nombre.upper() == "INBOX" else re.sub(r"(?i)^INBOX[./]", "", nombre)
         borradores = (datos.get("uso") == "\\drafts"
                       or bool(re.search(r"(?i)draft|borrador|esborrany|brouillon|entw(u|ü)rf|bozze|rascunho", nombre)))
-        salida.append({"dir": meta.parent.name, "nombre": nombre, "borradores": borradores,
+        salida.append({"partes": nas.segmentos(datos), "dir": meta.parent.relative_to(origen).as_posix(), "nombre": nombre, "borradores": borradores,
                        "correos": correos})
     salida.sort(key=lambda c: (c["nombre"] != "Entrada", c["nombre"].casefold()))
     return salida
@@ -179,7 +180,7 @@ def _quedan(buzon, uids):
     return ahora & set(uids)
 
 
-def _seguros(buzon, carpeta, claves, f, validez, presentes, vistas):
+def _seguros(buzon, carpeta, claves, f, validez, presentes, vistas, directorio=None):
     """(uid, clave, ficha) de lo que se puede borrar, y cuántos se dejan por dudas."""
     indice = cc.leer_indice(carpeta)
     with (carpeta / "indice.jsonl").open("rb+") as archivo:
@@ -192,7 +193,7 @@ def _seguros(buzon, carpeta, claves, f, validez, presentes, vistas):
         ahora, ficha = fichas.get(uid), indice.get(clave)
         if not ahora or not ficha:
             continue
-        if vistas is not None and vistas.get((carpeta.name, clave)) != ficha.get("sha256"):
+        if vistas is not None and vistas.get((directorio, clave)) != ficha.get("sha256"):
             continue  # no es el correo que el usuario vio contado
         flags = ahora["flags"].lower().split()  # las marcas de este momento, no las de la copia
         momento = cc.instante(ahora["fecha"])
@@ -297,6 +298,15 @@ def _revision(m, uid, filtro):
 
 
 def liberar(buzon, origen, claves, f, progreso=None, parar=None, vistas=None):
+    with nas.escritor(origen):
+        if not claves.keys() <= {m.parent.relative_to(origen).as_posix() for m in nas.metas(origen)}:
+            raise ValueError("Carpeta de limpieza desconocida")
+        if cc.verificar(origen, completa=True, parar=parar)[2]:
+            raise NoSePuede("Repara la copia antes de liberar espacio")
+        return _liberar(buzon, origen, claves, f, progreso, parar, vistas)
+
+
+def _liberar(buzon, origen, claves, f, progreso, parar, vistas):
     """claves: lo que devolvió elegidos(). vistas: {(dir, clave): sha256} de lo que
     el usuario vio contado. Devuelve el balance."""
     comprobar_servidor(buzon)
@@ -326,7 +336,7 @@ def liberar(buzon, origen, claves, f, progreso=None, parar=None, vistas=None):
             _repasar(buzon, carpeta, imap, validez, presentes)
             validez, presentes = buzon.examinar(imap)
             seguros, dudosos = _seguros(buzon, carpeta, claves[directorio], f, validez,
-                                        presentes, vistas)
+                                        presentes, vistas, directorio)
             balance["dudosos"] += dudosos
             if not seguros:
                 continue

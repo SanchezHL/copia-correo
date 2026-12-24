@@ -44,8 +44,8 @@ class Liberar(base.Pruebas):
     def test_todos_hay_que_pedirlo(self):
         self.assertRaises(ValueError, liberar.filtro, {"carpetas": []})
         self.assertRaises(ValueError, liberar.filtro, {"antes": None, "todos": "si"})
-        self.assertEqual(5, self.liberar(self.filtro(todos=True))["borrados"])
-        self.assertEqual([3], self.quedan())
+        self.assertEqual(4, self.liberar(self.filtro(todos=True))["borrados"])
+        self.assertEqual([3, 5], self.quedan())  # no tocar Deleted de otro cliente
 
     def test_solo_leidos_y_carpetas_elegidas(self):
         f = self.filtro(solo_leidos=True, carpetas=[self.dirs["Entrada"]])
@@ -57,8 +57,9 @@ class Liberar(base.Pruebas):
         claves = liberar.elegidos(self.destino, self.filtro())
         (self.destino / self.dirs["Entrada"] / "7-1.eml").write_bytes(b"roto")
         f = self.filtro()
-        balance = liberar.liberar(self.buzon(self.origen), self.destino, claves, f)
-        self.assertEqual((2, 1), (balance["borrados"], balance["dudosos"]))
+        with self.assertRaises(liberar.NoSePuede):
+            liberar.liberar(self.buzon(self.origen), self.destino, claves, f)
+        self.assertEqual([1, 2, 3, 4, 5], self.quedan())
         self.assertIn(1, self.quedan())
 
     def test_no_borra_si_el_servidor_tiene_otra_cosa(self):
@@ -100,7 +101,7 @@ class Liberar(base.Pruebas):
         self.copiar()  # la siguiente copia ya no los ve en el servidor
         subidos, _, fallos = cc.restaurar_buzon(self.buzon(self.origen), self.destino,
                                                 aviso=lambda t: None, solo_ultima=True)
-        self.assertEqual((6, 0), (subidos, fallos))
+        self.assertEqual((5, 0), (subidos, fallos))
 
     def test_otro_correo_con_el_mismo_numero_no_pisa_la_copia(self):
         self.origen.carpetas["INBOX"][0] = (base.correo(99), "", NUEVA)
@@ -136,18 +137,33 @@ class Liberar(base.Pruebas):
 
         with base.mock.patch.object(liberar, "_quedan", quedan):
             balance = self.liberar(self.filtro(carpetas=[self.dirs["Entrada"]]))
-        self.assertEqual((2, False), (balance["borrados"], balance["incierto"]))
+        self.assertEqual((1, False), (balance["borrados"], balance["incierto"]))
         self.assertTrue(balance["problemas"])
 
     def test_contador_de_lo_que_solo_esta_en_la_copia(self):
         import app_api
         self.liberar(self.filtro(todos=True, conservar_destacados=False))
         self.copiar()
-        self.assertEqual(6, app_api.solo_en_la_copia(self.destino))
+        self.assertEqual(5, app_api.solo_en_la_copia(self.destino))
         cc.restaurar_buzon(self.buzon(self.origen), self.destino, aviso=lambda t: None,
                            solo_ultima=True)
         self.copiar()
         self.assertEqual(0, app_api.solo_en_la_copia(self.destino))
+
+    def test_sin_condstore_no_se_borra(self):
+        self.origen.condstore = False
+        self.assertEqual(0, self.liberar(self.filtro())["borrados"])
+        self.assertNotIn("STORE+", self.origen.ordenes)
+
+    def test_bandera_durante_limpieza(self):
+        original = liberar._seguros
+        def cambiar(*args):
+            resultado = original(*args)
+            self.origen.carpetas["INBOX"][0] = (base.correo(1), r"\Flagged", VIEJA)
+            return resultado
+        with base.mock.patch.object(liberar, "_seguros", cambiar):
+            self.liberar(self.filtro())
+        self.assertIn(1, self.quedan())
 
     def test_historial(self):
         import os

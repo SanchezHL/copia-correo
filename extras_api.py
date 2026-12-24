@@ -1,4 +1,5 @@
 """Las funciones de la 1.3.0 que pide la pantalla, y lo que se hace tras cada copia."""
+import archivo_nas as nas
 import imaplib
 import json
 import os
@@ -593,7 +594,7 @@ class Extras:
         buzon, carpeta = self._de(ident)
         if not buzon:
             return {"error": "Ese buzón ya no está."}
-        indices = {m.parent.name: cc.leer_indice(m.parent) for m in carpeta.glob("*/carpeta.json")}
+        indices = {m.parent.relative_to(carpeta).as_posix(): cc.leer_indice(m.parent) for m in nas.metas(carpeta)}
         rutas = [carpeta / e["dir"] / f"{e['clave']}.eml" for e in elegidos
                  if e.get("clave") in indices.get(e.get("dir"), {})]
         if not rutas:
@@ -629,7 +630,7 @@ class Extras:
                 hechos.append(fila)
                 carpeta = larga(bz.carpeta_de(b))
                 try:
-                    for meta in carpeta.glob("*/presentes.json"):
+                    for meta in carpeta.rglob("presentes.json"):
                         fila["copia"] += len(json.loads(meta.read_text(encoding="utf-8")))
                     clave = claves.get(b["correo"])  # la guardada es solo para su servidor
                     if not clave:
