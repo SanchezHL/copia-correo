@@ -28,10 +28,11 @@ async function liberarEspacio(id) {
   const plan = await api.liberar_plan(id);
   if (plan.error) { await ficha(id); const e = $('e-' + id); if (e) error(e, plan.error); return; }
   if (!liberando || liberando.id !== id) {
-    liberando = {id, meses: 12, fecha: '', leidos: false, estrella: true, peso: 0,
+    liberando = {id, meses: 12, fecha: '', leidos: false, estrella: b.proteger !== false, peso: 0,
       marcadas: new Set(plan.carpetas.filter(c => !c.borradores).map(c => c.dir))};
   }
   const f = liberando;
+  f.estrella = b.proteger !== false;
   const total = plan.carpetas.reduce((s, c) => s + c.correos.reduce((t, m) => t + m[1], 0), 0);
   const chips = (nombre, opciones, valor) => opciones.map(([v, t]) =>
     `<label class="chip"><input type="radio" name="${nombre}" value="${v}" ${v === valor ? 'checked' : ''}><span>${t}</span></label>`).join('');
@@ -57,7 +58,7 @@ async function liberarEspacio(id) {
           <span class="barrita"><span id="b-${i}"></span></span></li>`).join('')}</ul>
         <details ${f.leidos || f.peso || !f.estrella ? 'open' : ''}><summary class="enlace">Más filtros</summary>
           <label class="check"><input type="checkbox" id="leidos" ${f.leidos ? 'checked' : ''}> Solo los leídos</label>
-          <label class="check"><input type="checkbox" id="estrella" ${f.estrella ? 'checked' : ''}> No borrar los marcados con estrella</label>
+          <label class="check"><input type="checkbox" id="estrella" disabled ${f.estrella ? 'checked' : ''}> Conservar destacados (se cambia en Ajustes del buzón)</label>
           <fieldset class="chips"><legend>Tamaño</legend>${chips('peso', PESOS, f.peso)}</fieldset>
         </details>
       </form>

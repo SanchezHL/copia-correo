@@ -572,8 +572,9 @@ async function ficha(id, aviso, quieto) {
       <div class="caja" id="c-limpieza"><h2>Espacio en el servidor</h2>
         ${lleno(b) == null ? '' : `<small>Buzón ${lleno(b)}% lleno</small>${barra(lleno(b))}`}
         <label class="campo">Borrar correo antiguo del servidor<select id="limpieza" form="ajustes">${[[0, 'No borrar nada'], [24, 'Lo de más de 2 años'], [12, 'Lo de más de 1 año'], [6, 'Lo de más de 6 meses']].map(([v, n]) => `<option value="${v}" ${(b.limpieza || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label class="check"><input type="checkbox" id="proteger" form="ajustes" ${b.proteger !== false ? 'checked' : ''}> Conservar en el servidor los correos con bandera o estrella, también al liberar espacio manualmente</label>
         <button class="btn naranja mini" form="ajustes" id="aplica-limpieza" hidden>Guardar</button>
-        ${nada('Lo que elijas se borra del servidor (también del móvil) tras cada copia automática correcta. Se queda en tu copia. Destacados y borradores no se tocan.')}
+        ${nada('Lo que elijas se borra del servidor (también del móvil) tras cada copia automática correcta. Se queda en tu copia. Los borradores se conservan. Se requiere CONDSTORE y UIDPLUS.')}
         ${bien && b.tipo !== 'google' && !b.copiando ? `<button type="button" class="btn claro mini" data-accion="liberar" data-id="${id}">Liberar espacio ahora</button>` : ''}</div>
     </div>
     <div class="maestro" data-panel="seguridad">
@@ -610,7 +611,7 @@ async function ficha(id, aviso, quieto) {
     $('c-hora').hidden = $('repetir').value === 'no';
     // sin repetición no hay plazo que elegir, pero «Liberar espacio ahora» sigue ahí
     const sin = $('repetir').value === 'no';
-    for (const x of $('c-limpieza').querySelectorAll('label, .quieta')) x.hidden = sin;
+    for (const x of $('c-limpieza').querySelectorAll('label, .quieta')) x.hidden = sin && !x.contains($('proteger'));
     $('c-limpieza').hidden = b.tipo === 'google' || (sin && !$('c-limpieza').querySelector('[data-accion=liberar]') && lleno(b) == null);
   };
   $('repetir').onchange = programada;
@@ -630,8 +631,8 @@ async function ficha(id, aviso, quieto) {
   if (tocado) reponer(tocado);
   programada();
   // 6: la limpieza está en otra tarjeta y necesita su propio botón
-  const aplicar = () => { $('aplica-limpieza').hidden = Number($('limpieza').value) === (b.limpieza || 0); };
-  $('limpieza').onchange = aplicar;
+  const aplicar = () => { $('aplica-limpieza').hidden = Number($('limpieza').value) === (b.limpieza || 0) && $('proteger').checked === (b.proteger !== false); };
+  $('limpieza').onchange = $('proteger').onchange = aplicar;
   aplicar();
   $('probar').onclick = async () => {
     const boton = $('probar'), dice = $('prueba');
@@ -659,7 +660,7 @@ async function ficha(id, aviso, quieto) {
     $('guardar').disabled = true;
     $('guardar').textContent = $('clave').value ? 'Comprobando la contraseña…' : 'Guardando…';
     const envio = {repetir: $('repetir').value, hora: $('hora').value, clave: $('clave').value, recordar: $('recordar').checked,
-      contactos: $('contactos').value, calendarios: $('calendarios').value, limpieza: $('repetir').value === 'no' ? 0 : Number($('limpieza').value)};
+      contactos: $('contactos').value, calendarios: $('calendarios').value, proteger: $('proteger').checked, limpieza: $('repetir').value === 'no' ? 0 : Number($('limpieza').value)};
     let r = await api.ajustes(id, envio);
     if (r.confirmar_sitio) {
       if (!await preguntar('Tu contraseña irá a otro sitio', `Para copiar contactos y calendario se enviará a ${r.confirmar_sitio}, que no es el dominio de tu correo. Sigue solo si la dirección te la ha dado tu proveedor.`, 'Es de mi proveedor')) return quieto();

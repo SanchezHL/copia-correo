@@ -280,11 +280,11 @@ def leer_lista(texto):
     return cuentas, malas
 
 
-def a_limpiar(carpeta, meses):
+def a_limpiar(carpeta, meses, proteger=True):
     """Lo que borraría ahora la limpieza automática: (claves, filtro, foto, cuántos, bytes, total).
-    Nunca toca borradores ni destacados."""
+    Excluye borradores y respeta la protección del buzón."""
     inventario = lb.inventario(carpeta)
-    filtro = lb.filtro({"antes": time.time() - meses * 30.44 * 86400,
+    filtro = lb.filtro({"conservar_destacados": proteger, "antes": time.time() - meses * 30.44 * 86400,
                         "carpetas": [c["dir"] for c in inventario if not c["borradores"]]})
     claves = lb.elegidos(carpeta, filtro)
     for directorio, elegidas in claves.items():  # un borrador fuera de su carpeta tampoco
@@ -315,7 +315,7 @@ def limpiar(ident, clave, conexion=cc.conectar):
     try:
         carpeta = ruta_larga(bz.carpeta_de(buzon))
         with bz.bloqueo(ident):
-            claves, filtro, vistas, cuantos, _, total = a_limpiar(carpeta, meses)
+            claves, filtro, vistas, cuantos, _, total = a_limpiar(carpeta, meses, buzon.get("proteger", True))
             if not cuantos:
                 return ""
             previsto = buzon.get("limpieza_previsto")
@@ -701,12 +701,13 @@ class Api(extras_api.Extras):
                 return {"error": "Para limpiar el servidor solo hace falta repetir la copia y "
                                  "recordar la contraseña."}
             limpieza = 0
-        if limpieza and limpieza != buzon.get("limpieza"):
+        proteger = datos.get("proteger", buzon.get("proteger", True)) is not False
+        if limpieza and (limpieza != buzon.get("limpieza") or proteger != buzon.get("proteger", True)):
             try:
                 _, carpeta = self._para_liberar(ident)
             except Aviso as error:
                 return {"error": str(error)}
-            _, _, _, previsto, octetos, _ = a_limpiar(carpeta, limpieza)
+            _, _, _, previsto, octetos, _ = a_limpiar(carpeta, limpieza, proteger)
             if datos.get("confirmado") is not True:
                 return {"confirmar": {"correos": previsto, "bytes": octetos}}
         agenda = dict(buzon.get("agenda") or {})
@@ -738,7 +739,7 @@ class Api(extras_api.Extras):
         except (Aviso, OSError, RuntimeError) as error:
             return {"error": str(error)}
         cambios = {"repetir": repetir, "hora": hora, "recordar": recordar, "agenda": agenda,
-                   "limpieza": limpieza, "limpieza_previsto": previsto if limpieza else None}
+                   "proteger": proteger, "limpieza": limpieza, "limpieza_previsto": previsto if limpieza else None}
         if repetir != buzon["repetir"]:
             cambios["programado_desde"] = datetime.now().isoformat(timespec="seconds")
         bz.actualizar(ident, **cambios)
@@ -1351,8 +1352,8 @@ class Api(extras_api.Extras):
     def liberar_muestra(self, ident, datos):
         """Los cien correos más grandes de los que se van a borrar."""
         try:
-            _, carpeta = self._para_liberar(ident)
-            claves = lb.elegidos(carpeta, lb.filtro(datos))
+            buzon, carpeta = self._para_liberar(ident)
+            claves = lb.elegidos(carpeta, lb.filtro({**datos, "conservar_destacados": buzon.get("proteger", True)}))
         except (Aviso, ValueError) as error:
             return {"error": str(error)}
         todos = []
@@ -1377,7 +1378,7 @@ class Api(extras_api.Extras):
     def liberar(self, ident, datos, clave=""):
         try:
             buzon, carpeta = self._para_liberar(ident)
-            filtro = lb.filtro(datos)
+            filtro = lb.filtro({**datos, "conservar_destacados": buzon.get("proteger", True)})
         except (Aviso, ValueError) as error:
             return {"error": str(error)}
         # la lista se cierra ahora: nunca se borra un correo que no se haya visto contado
