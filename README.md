@@ -1,3 +1,5 @@
+> **Piloto de archivo NAS.** Lee [ARCHIVO.md](ARCHIVO.md) para probar esta rama. Las instrucciones de descarga siguientes corresponden al proyecto original.
+
 # Thebits Mail Backup
 
 Guarda en tu ordenador una copia de tu correo (IMAP), compruébala y recupéralo cuando haga falta. Para Windows.
