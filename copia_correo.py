@@ -429,6 +429,8 @@ def descargar(equipo, carpeta, uids, fichas):
     def traer(grupo):
         try:
             sesion = equipo.sesion(carpeta)
+            if not sesion.validez or sesion.validez != equipo.buzon.validez:
+                raise ErrorDisco("UIDVALIDITY cambió durante la descarga")
             cuerpos = sesion.lote(grupo)
         except Cancelado:
             raise
@@ -670,6 +672,8 @@ def _copiar(equipo, buzon, destino, aviso, progreso, parar):
             pass
         try:
             validez, uids = buzon.examinar(nombre)
+            if not validez:
+                raise RuntimeError("UIDVALIDITY ausente")
             try:
                 carpeta.mkdir(exist_ok=True)
             except OSError as error:
@@ -707,23 +711,16 @@ def _copiar(equipo, buzon, destino, aviso, progreso, parar):
                             fila["fallos"] += 1
                             continue
                         ficha = fichas.get(uid, {"flags": "", "fecha": "", "tamano": None})
-                        # hay servidores que declaran el tamaño a ojo: solo lo claramente cortado
-                        if ficha["tamano"] and len(cuerpo) < ficha["tamano"] * 0.9:
+                        if not cuerpo or ficha["tamano"] != len(cuerpo):
+                            fila["tamano_distinto"] += 1
                             fila["fallos"] += 1
                             continue
-                        if ficha["tamano"] and len(cuerpo) < ficha["tamano"]:
-                            try:
-                                cuerpo = max(cuerpo, buzon.mensaje(uid) or b"", key=len)
-                            except (RuntimeError, imaplib.IMAP4.error, *CORTES):
-                                pass
                         clave = f"{validez}-{uid}"
                         mtime = guardar_correo(carpeta / f"{clave}.eml", cuerpo)
                         if mtime is None:
                             fila["fallos"] += 1
                             fila["bloqueados"] = fila.get("bloqueados", 0) + 1
                             continue
-                        if ficha["tamano"] not in (None, len(cuerpo)):
-                            fila["tamano_distinto"] += 1
                         linea = {"clave": clave, "bytes": len(cuerpo),
                                  "sha256": hashlib.sha256(cuerpo).hexdigest(),
                                  "mtime": mtime,
@@ -891,6 +888,11 @@ def verificar(destino, completa=False, parar=None):
     for meta in destino.rglob("carpeta.json"):
         carpeta = meta.parent
         indice = leer_indice(carpeta)
+        for archivo in ("indice.jsonl", "presentes.json"):
+            if not (carpeta / archivo).is_file():
+                problemas.append(f"{carpeta.name}: falta {archivo}")
+        if completa and any(p.stem not in indice for p in carpeta.glob("*.eml")):
+            problemas.append(f"{carpeta.name}: hay mensajes sin indexar")
         try:
             presentes = json.loads((carpeta / "presentes.json").read_text(encoding="utf-8"))
         except FileNotFoundError:
