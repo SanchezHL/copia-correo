@@ -69,6 +69,20 @@ class Archivo(unittest.TestCase):
         with nas.escritor(self.base), self.assertRaises(OSError), nas.escritor(self.base):
             self.fail()
 
+    def test_visor_y_cambios(self):
+        with patch.object(idx, "cache", return_value=self.db):
+            idx.actualizar(self.base)
+            r = idx.mensaje(self.base,self.d.name,"7-1")
+            self.assertEqual(r["adjuntos"],["costes.pdf"])
+            (self.d/"7-1.eml").write_bytes(b"alterado")
+            with self.assertRaises(ValueError):
+                idx.mensaje(self.base,self.d.name,"7-1")
+
+    def test_html(self):
+        import buscar
+        raw = '<p onclick="x()">Hola</p><img src="https://example.org"><iframe></iframe>'
+        self.assertEqual(buscar.html_seguro(raw),"<p>Hola</p>")
+
     def test_colision(self):
         b = Mock()
         b.mensaje.return_value = b"otro"

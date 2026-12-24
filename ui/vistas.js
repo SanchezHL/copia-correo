@@ -588,7 +588,7 @@ async function ficha(id, aviso, quieto) {
     <div class="maestro" data-panel="historial">
       <div class="caja entera"><h2>Historial</h2>
         ${carpetas.length ? `<p class="cabecera"><b>${faltan.length ? plural(faltan.length, 'carpeta sin copiar entera', 'carpetas sin copiar enteras') : 'Todas las carpetas copiadas'}</b></p>
-          <details><summary class="enlace">Carpetas</summary><ul class="filas estado-carpetas">${carpetas.map(c => `<li class="${c.bien ? '' : 'mal'}"><span>${c.bien ? '✓' : '!'} ${esc(c.nombre)}</span><small>${miles(c.copiados)} de ${miles(c.en_servidor)}</small></li>`).join('')}</ul></details>` : ''}
+          <details><summary class="enlace">Carpetas</summary><ul class="filas estado-carpetas">${arbolArchivo(carpetas, c => `<li class="${c.bien ? '' : 'mal'}"><span>${c.bien ? '✓' : '!'} ${esc(c.nombre)}</span><small>${miles(c.copiados)} de ${miles(c.en_servidor)}</small></li>`).html}</ul></details>` : ''}
         ${(h.sucesos || []).length ? `<ul class="sucesos">${h.sucesos.slice(0, 20).map(suceso).join('')}</ul>` : nada('Todavía no hay nada anotado.')}</div>
     </div>
     <div class="maestro" data-panel="mas">

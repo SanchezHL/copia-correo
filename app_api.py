@@ -1501,7 +1501,7 @@ class Api(extras_api.Extras):
         except (OSError, ValueError, KeyError, TypeError):
             filas = []
         try:  # el archivo está en la carpeta de la copia: puede venir tocado
-            carpetas = [{"nombre": carpeta_legible(str(f["carpeta"])), "copiados": int(f["copiados"]),
+            carpetas = [{"partes": f.get("partes"), "nombre": carpeta_legible(str(f["carpeta"])), "copiados": int(f["copiados"]),
                          "en_servidor": int(f["en_servidor"]),
                          "bien": "error" not in f and f["copiados"] == f["en_servidor"]} for f in filas]
         except (KeyError, TypeError, ValueError):
@@ -1537,6 +1537,13 @@ class Api(extras_api.Extras):
 
     def progreso_indice(self):
         return getattr(self, "_avance_indice", 0)
+
+    def ver_indexado(self, datos):
+        import indice_local
+        try:
+            return indice_local.mensaje(ruta_larga(datos["carpeta"]), datos["dir"], datos["clave"])
+        except Exception as error:
+            return {"error": f"No se puede abrir el mensaje. {error}"}
 
     def consultar_indice(self, carpeta, filtros):
         import indice_local

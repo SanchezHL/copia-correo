@@ -160,3 +160,22 @@ def consultar(base, filtros, archivo=None):
             dato["fecha"] = datetime.fromtimestamp(fila["fecha"]).isoformat() if fila["fecha"] else ""
             salida.append(dato)
         return dict(total=total,carpetas=carpetas,correos=salida)
+
+
+def mensaje(base, directorio, clave):
+    """Abrir solo el EML seleccionado. La ruta debe constar en el catálogo local."""
+    ruta = cache(base)
+    if not ruta.is_file() or not cc.CLAVE.fullmatch(clave):
+        raise ValueError("Actualiza el índice local")
+    with closing(sqlite3.connect(ruta)) as db:
+        registro = db.execute("SELECT sha FROM mensajes WHERE dir=? AND clave=?",
+                              (directorio, clave)).fetchone()
+    if not registro:
+        raise ValueError("Mensaje ausente del índice")
+    lugar = base / directorio / (clave+".eml")
+    if not lugar.resolve().is_relative_to(base.resolve()):
+        raise ValueError("Ruta fuera del archivo")
+    raw = lugar.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != registro[0]:
+        raise ValueError("El correo ha cambiado. Verifica la copia")
+    return buscar.interpretar(raw)

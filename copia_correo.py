@@ -656,6 +656,7 @@ def _copiar(equipo, buzon, destino, aviso, progreso, parar):
         comprobar_parada()
         fila = {"carpeta": utf7_imap(nombre), "en_servidor": 0, "copiados": 0,
                 "nuevos": 0, "bytes": 0, "fallos": 0, "tamano_distinto": 0,
+                "partes": nas.segmentos(dict(nombre_imap=nombre, delimitador=delim)),
                 "directorio": nas.ruta(destino, nombre, delim)}
         resumen["carpetas"].append(fila)
         carpeta = destino / fila["directorio"]

@@ -64,7 +64,7 @@ async function visor(b) {
     const id = ++lectura, clave = {carpeta:b.carpeta,dir:m.dir,clave:m.clave};
     lista.querySelectorAll('button').forEach(x=>x.classList.toggle('elegido',x===boton));
     lector.textContent = 'Abriendo mensaje…';
-    const c = await api.ver(clave);
+    const c = await api.ver_indexado(clave);
     if (lectura!==id || !panel.isConnected) return;
     if (c.error) { lector.textContent = c.error; return; }
     lector.innerHTML = `<h2>${esc(c.asunto || '(sin asunto)')}</h2><b>${esc(c.de)}</b>
@@ -143,8 +143,8 @@ async function visor(b) {
     try {
       const r=await api.actualizar_indice(b.carpeta);
       if (!panel.isConnected) return;
-      await buscarPagina();
-      estado.textContent=r.error || 'Índice al día · '+miles(r.nuevos)+' nuevos';
+      if (r.nuevos || !lista.children.length || !lector.querySelector('h2')) await buscarPagina();
+      estado.textContent=r.error || 'Índice al día · '+plural(r.nuevos,'nuevo','nuevos');
     } finally {clearInterval(reloj);btn.disabled=false;}
   }
   $('a-act').onclick=actualizar;

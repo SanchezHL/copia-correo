@@ -180,7 +180,10 @@ def leer(origen, carpeta, clave):
     ruta = archivo(origen, carpeta, clave)
     if not ruta:
         return None
-    crudo = ruta.read_bytes()
+    return interpretar(ruta.read_bytes())
+
+
+def interpretar(crudo):
     texto, adjuntos, formato = "", [], ""
     try:
         m = email.message_from_bytes(crudo, policy=email.policy.default)
