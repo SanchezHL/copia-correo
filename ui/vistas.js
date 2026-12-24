@@ -737,11 +737,13 @@ async function buscar(id) {
   await carga();
   seccion('buscar');
   const todos = [...datos.buzones, ...(datos.importados || []).filter(i => i.esta)];
-  if (id || todos.length === 1) return explorar(id || todos[0].id);
+  if (id) return explorar(id);
   vuelta = {vista: 'buscar'};  // «Volver» desde un buzón trae aquí
   pinta(`${titulo('Buscar', '', 'Encuentra un correo o un adjunto en tus copias, aunque ya no esté en el buzón.')}<div class="caja">${datos.buzones.length ? `<p>¿En qué buzón?</p><ul class="filas-a">${datos.buzones.map(b => `<li><button type="button" class="quien-es" data-accion="buscar" data-id="${b.id}"><b>${esc(b.correo)}</b><small>${esc(b.etiqueta || b.proveedor || b.servidor)}</small></button></li>`).join('')}</ul>`
     : '<p>Aquí podrás buscar cualquier correo de tus copias.</p><div class="fila centro"><button class="btn naranja" data-accion="nuevo">Añadir buzón</button></div>'}</div>${listaImportados()}
+    <p class="pie"><button class="btn claro" id="nas-lector">Abrir archivo del NAS en solo lectura</button></p>
     <p class="pie"><button type="button" class="enlace" data-accion="importar">Importar correo de un archivo</button></p>`);
+  $('nas-lector').onclick = abrirNas;
 }
 
 async function recuperar() {

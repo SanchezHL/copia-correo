@@ -1538,17 +1538,42 @@ class Api(extras_api.Extras):
             correo = None
         return correo or {"error": "Ese correo ya no está en la copia."}
 
-    def abrir_correo(self, datos):
-        ruta = buscar.archivo(ruta_larga(str(datos.get("carpeta", ""))),
-                              str(datos.get("dir", "")), str(datos.get("clave", "")))
+    def accion_archivo(self, datos, accion):
+        import email.policy
+        import tempfile
+        ruta = buscar.archivo(ruta_larga(datos["carpeta"]), datos["dir"], datos["clave"])
         if not ruta:
-            return {"error": "Ese correo ya no está en la copia."}
-        extras.marcar_de_internet(ruta)  # que Windows y Outlook lo traten como ajeno
+            return {"error": "No hay acceso al mensaje original."}
         try:
-            os.startfile(ruta)
-        except OSError:
-            return {"error": "No hay ningún programa para abrir archivos .eml."}
-        return {}
+            if accion == "responder":
+                msg = email.message_from_bytes(ruta.read_bytes(), policy=email.policy.default)
+                correo = (msg.get("Reply-To") or msg["From"]).addresses[0].addr_spec
+                asunto = urllib.parse.urlencode({"subject": "Re: " + str(msg["Subject"] or "")},
+                                                quote_via=urllib.parse.quote)
+                os.startfile("mailto:" + urllib.parse.quote(correo, safe="@") + "?" + asunto)
+                return {}
+            if accion == "abrir":
+                destino = tempfile.mkdtemp(prefix="correo-")
+            else:
+                destino = self.elegir_carpeta()
+                if not destino:
+                    return {}
+            if accion == "adjuntos":
+                n, fallos = extras.sacar_adjuntos([ruta], destino)
+                return {"error": "No se pudieron guardar todos los adjuntos."} if fallos else {"n": n}
+            copia = extras.sin_pisar(Path(destino) / ruta.name)
+            with copia.open("xb") as salida, ruta.open("rb") as entrada:
+                shutil.copyfileobj(entrada, salida)
+            extras.marcar_de_internet(copia)
+            if accion == "abrir":
+                os.startfile(copia)
+            return {"n": 1}
+        except Exception as error:
+            return {"error": str(error)}
+
+
+    def abrir_correo(self, datos):
+        return self.accion_archivo(datos, "abrir")
 
     # --- Windows -------------------------------------------------------------
     def elegir_carpeta(self, actual=""):

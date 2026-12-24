@@ -53,9 +53,9 @@ async function liberarEspacio(id) {
         <fieldset class="chips"><legend>¿Qué borramos del servidor?</legend>${chips('meses', PLAZOS, f.meses)}</fieldset>
         <label class="campo" id="c-fecha">Borrar lo anterior a<input type="date" id="fecha" value="${esc(f.fecha)}"></label>
         <div class="cabecera"><b>Carpetas</b><button type="button" class="enlace" id="todas"></button></div>
-        <ul class="filas">${plan.carpetas.map((c, i) => `<li><label class="check">
+        <ul class="filas">${arbolArchivo(plan.carpetas,(c, i) => `<li><label class="check">
           <input type="checkbox" data-i="${i}" ${f.marcadas.has(c.dir) ? 'checked' : ''}><span>${esc(c.nombre)}</span><small id="n-${i}"></small></label>
-          <span class="barrita"><span id="b-${i}"></span></span></li>`).join('')}</ul>
+          <span class="barrita"><span id="b-${i}"></span></span></li>`).html}</ul>
         <details ${f.leidos || f.peso || !f.estrella ? 'open' : ''}><summary class="enlace">Más filtros</summary>
           <label class="check"><input type="checkbox" id="leidos" ${f.leidos ? 'checked' : ''}> Solo los leídos</label>
           <label class="check"><input type="checkbox" id="estrella" disabled ${f.estrella ? 'checked' : ''}> Conservar destacados (se cambia en Ajustes del buzón)</label>

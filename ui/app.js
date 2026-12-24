@@ -529,7 +529,7 @@ async function restaurar(id, previo) {
   const cuantosDe = c => c.correos.filter(m => (f.que.value === 'todo' || m[1]) && dentro(m)).length;
   const pintaCarpetas = () => {
     if (!plan || !$('r-filas')) return;
-    $('r-filas').innerHTML = plan.map((c, i) => `<li><label class="check"><input type="checkbox" data-r="${i}" ${fuera.has(c.dir) ? '' : 'checked'}><span>${esc(c.nombre)}</span><small>${miles(cuantosDe(c))}</small></label></li>`).join('');
+    $('r-filas').innerHTML = arbolArchivo(plan,(c, i) => `<li><label class="check"><input type="checkbox" data-r="${i}" ${fuera.has(c.dir) ? '' : 'checked'}><span>${esc(c.nombre)}</span><small>${miles(cuantosDe(c))}</small></label></li>`).html;
   };
   const cargaPlan = async () => {
     const b = datos.buzones.find(x => x.id === $('origen').value);
@@ -603,64 +603,15 @@ async function restaurar(id, previo) {
 }
 
 /* ---- Buscar en la copia ---- */
-let hallazgo = null; // lo buscado y marcado, para no perderlo al volver
-
-async function explorar(id) {
+let externo;
+async function explorar(id, remoto) {
   datos = await api.inicio();
-  const archivo = (datos.importados || []).find(x => x.id === id);
-  const b = archivo || datos.buzones.find(x => x.id === id);
+  if (remoto) externo = {...remoto, id};
+  const b = id === 'nas' ? externo : [...datos.buzones, ...(datos.importados || [])].find(x => x.id === id);
   if (!b) return inicio();
   seccion('buscar');
-  if (!hallazgo || hallazgo.id !== id) hallazgo = {id, texto: '', dir: '', borrados: false, marcados: new Set()};
-  const h = hallazgo;
-  if (vuelta.vista !== 'explorar') h.desde = vuelta;
-  vuelta = h.desde || {vista: 'inicio'};
-  pinta(`${VOLVER}<h1>Busca en tu <em>copia</em></h1>${quien(b.correo)}
-    <div class="tarjeta">
-      <label class="campo">Buscar<input type="search" id="texto" value="${esc(h.texto)}" placeholder="Persona, dirección o asunto" autocomplete="off" spellcheck="false"></label>
-      <label class="campo">Carpeta<select id="dir"><option value="">Todas las carpetas</option></select></label>
-      <label class="check"><input type="checkbox" id="borrados" ${h.borrados ? 'checked' : ''}> Solo los que ya no están en el buzón</label>
-      <p class="quieta" id="cuantos" role="status">Leyendo la copia… La primera vez puede tardar.</p>
-      <button class="enlace" id="entera" hidden></button>
-      <ul class="correos" id="correos"></ul>
-      <p class="error" id="fallo" role="alert" hidden></p>
-      <div class="barra" id="barra" hidden><span id="marcados"></span><button class="btn naranja" id="recuperar">Recuperar</button></div>
-    </div>`);
-  let turno = 0, espera;
-  const barra = () => {
-    $('barra').hidden = !h.marcados.size;
-    $('marcados').textContent = plural(h.marcados.size, 'correo marcado', 'correos marcados');
-  };
-  const restaurarEstos = (solo, cuantos) => restaurarDe(b, solo, cuantos);
-  const busca = async () => {
-    const mio = ++turno;
-    const r = await api.buscar({carpeta: b.carpeta, texto: h.texto, dir: h.dir, borrados: h.borrados});
-    if (mio !== turno || !$('correos')) return;
-    if (r.error) { $('cuantos').textContent = ''; return error($('fallo'), r.error); }
-    if ($('dir').options.length === 1) for (const c of r.carpetas) $('dir').add(new Option(`${c.nombre} (${miles(c.n)})`, c.id));
-    $('dir').value = h.dir;
-    $('cuantos').textContent = !r.total ? 'No hay nada con esas palabras.' : r.total > r.correos.length
-      ? `${miles(r.total)} correos; se ven los ${r.correos.length} más recientes.` : plural(r.total, 'correo', 'correos');
-    const c = r.carpetas.find(x => x.id === h.dir);
-    $('entera').hidden = !c || !c.n || !!h.texto || h.borrados;
-    if (c) { $('entera').textContent = `Recuperar la carpeta entera (${miles(c.n)})`; $('entera').onclick = () => restaurarEstos([{dir: c.id}], c.n); }
-    $('correos').innerHTML = r.correos.map((m, i) => `<li>
-      <input type="checkbox" data-i="${i}" ${h.marcados.has(m.dir + '/' + m.clave) ? 'checked' : ''} aria-label="Marcar ${esc(m.asunto)}">
-      <button type="button" data-i="${i}"><b>${esc(m.de || '(sin remitente)')}</b><span>${esc(m.asunto || '(sin asunto)')}</span>
-      <small>${m.fecha ? esc(new Date(m.fecha).toLocaleDateString('es-ES', {day: 'numeric', month: 'short', year: 'numeric'})) + ' · ' : ''}${esc(m.carpeta)}${m.borrado ? ' · ya no está en el buzón' : ''}</small></button></li>`).join('');
-    for (const casilla of $('correos').querySelectorAll('input')) casilla.onchange = () => {
-      const m = r.correos[casilla.dataset.i], clave = m.dir + '/' + m.clave;
-      casilla.checked ? h.marcados.add(clave) : h.marcados.delete(clave);
-      barra();
-    };
-    for (const fila of $('correos').querySelectorAll('button')) fila.onclick = () => abrirCorreo(b, r.correos[fila.dataset.i]);
-  };
-  $('texto').oninput = () => { h.texto = $('texto').value; clearTimeout(espera); espera = setTimeout(busca, 250); };
-  $('dir').onchange = () => { h.dir = $('dir').value; busca(); };
-  $('borrados').onchange = () => { h.borrados = $('borrados').checked; busca(); };
-  $('recuperar').onclick = () => restaurarEstos([...h.marcados].map(x => { const [dir, clave] = x.split('/'); return {dir, clave}; }), h.marcados.size);
-  barra();
-  busca();
+  vuelta = {vista:'buscar'};
+  return visor(b);
 }
 
 // de un archivo importado no se sabe el buzón: se restaura como «otra copia»

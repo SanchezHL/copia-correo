@@ -181,7 +181,7 @@ def leer(origen, carpeta, clave):
     if not ruta:
         return None
     crudo = ruta.read_bytes()
-    texto, adjuntos = "", []
+    texto, adjuntos, formato = "", [], ""
     try:
         m = email.message_from_bytes(crudo, policy=email.policy.default)
         cuerpo = m.get_body(preferencelist=("plain", "html"))
@@ -189,10 +189,38 @@ def leer(origen, carpeta, clave):
             texto = cuerpo.get_content()
             if cuerpo.get_content_subtype() == "html":
                 texto = _texto_de_html(texto)
+        parte_html = m.get_body(preferencelist=("html",))
+        if parte_html is not None:
+            formato = html_seguro(parte_html.get_content())
         adjuntos = [p.get_filename() or "sin nombre" for p in m.iter_attachments()]
     except Exception:
         texto = "No se puede mostrar este correo. Ábrelo con «Abrir archivo»."
     m = cc.cabecera_segura(crudo)
     return {"de": _campo(m, "From"), "para": _campo(m, "To"), "asunto": _campo(m, "Subject"),
-            "fecha": _campo(m, "Date"), "adjuntos": adjuntos,
+            "fecha": _campo(m, "Date"), "adjuntos": adjuntos, "html": formato,
             "texto": re.sub(r"\n(?:[^\S\n]*\n){2,}", "\n\n", texto[:MAX_HTML]).strip()[:20000]}
+
+
+def html_seguro(codigo):
+    """Reconstruye solo formato estático, sin atributos, enlaces ni recursos."""
+    from html.parser import HTMLParser
+
+    class Formato(HTMLParser):
+        permitidas = set("p div span b strong em i u br hr h1 h2 h3 h4 blockquote ul ol li pre code table thead tbody tr th td".split())
+
+        def handle_starttag(self, tag, attrs):
+            if tag in self.permitidas:
+                salida.append(f"<{tag}>")
+
+        def handle_endtag(self, tag):
+            if tag in self.permitidas:
+                salida.append(f"</{tag}>")
+
+        def handle_data(self, data):
+            salida.append(html.escape(data))
+
+    salida = []
+    parser = Formato()
+    parser.feed(codigo[:MAX_HTML])
+    parser.close()
+    return "".join(salida)
