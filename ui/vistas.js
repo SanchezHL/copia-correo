@@ -557,6 +557,9 @@ async function ficha(id, aviso, quieto) {
     <div class="elige pestanas" role="group" aria-label="Apartados del buzón">${[['auto', 'Copia automática'], ['seguridad', 'Seguridad'], ['historial', 'Historial'], ['mas', 'Organizar y más']].map(([v, n]) => `<button type="button" data-pestana="${v}" aria-pressed="${v === pestana.cual}">${n}</button>`).join('')}</div>
     <div class="maestro" data-panel="auto">
       <form class="caja" id="ajustes" novalidate><h2>Cada cuánto y acceso</h2>
+        <details id="a-elegir" hidden><summary>Carpetas que se copiarán</summary>
+          <p>Las carpetas nuevas se incluyen. Desmarcar una carpeta conserva su histórico y no cambia sus subcarpetas. Para excluir carpetas, desactiva la limpieza automática.</p>
+          <ul class="filas" id="a-incluir"></ul></details>
         <label class="campo">Repetir la copia<select id="repetir">${opcionesRepetir(b.repetir)}</select></label>
         <label class="campo" id="c-hora">A las<input type="time" id="hora" value="${esc(b.hora)}"></label>
         <label class="campo">Contraseña nueva, solo si ha cambiado<input type="password" id="clave" autocomplete="off"></label>
@@ -614,6 +617,17 @@ async function ficha(id, aviso, quieto) {
     for (const x of $('c-limpieza').querySelectorAll('label, .quieta')) x.hidden = sin && !x.contains($('proteger'));
     $('c-limpieza').hidden = b.tipo === 'google' || (sin && !$('c-limpieza').querySelector('[data-accion=liberar]') && lleno(b) == null);
   };
+  const excluir = new Set(b.excluir || []);
+  const incluir = $('a-incluir');
+  if (b.tipo !== 'google' && incluir && api.carpetas_copia) api.carpetas_copia(id).then(filas=>{
+    if (!filas.length || !incluir.isConnected) return;
+    $('a-elegir').hidden=false;
+    incluir.innerHTML=arbolArchivo(filas,(c,i)=>`<li><label class="check"><input type="checkbox" data-num="${i}" ${excluir.has(filas[i].nombre)?'':'checked'}>${esc(c.nombre)}</label></li>`).html;
+    incluir.onchange=e=>{
+      const nombre=filas[e.target.dataset.num].nombre;
+      if (e.target.checked) excluir.delete(nombre); else excluir.add(nombre);
+    };
+  });
   $('repetir').onchange = programada;
   enlazaFicha(b);
   if ($('visto')) $('visto').onclick = async () => { await api.aviso_visto(id); ficha(id); };
@@ -660,7 +674,7 @@ async function ficha(id, aviso, quieto) {
     $('guardar').disabled = true;
     $('guardar').textContent = $('clave').value ? 'Comprobando la contraseña…' : 'Guardando…';
     const envio = {repetir: $('repetir').value, hora: $('hora').value, clave: $('clave').value, recordar: $('recordar').checked,
-      contactos: $('contactos').value, calendarios: $('calendarios').value, proteger: $('proteger').checked, limpieza: $('repetir').value === 'no' ? 0 : Number($('limpieza').value)};
+      contactos: $('contactos').value, calendarios: $('calendarios').value, excluir: [...excluir], proteger: $('proteger').checked, limpieza: $('repetir').value === 'no' ? 0 : Number($('limpieza').value)};
     let r = await api.ajustes(id, envio);
     if (r.confirmar_sitio) {
       if (!await preguntar('Tu contraseña irá a otro sitio', `Para copiar contactos y calendario se enviará a ${r.confirmar_sitio}, que no es el dominio de tu correo. Sigue solo si la dirección te la ha dado tu proveedor.`, 'Es de mi proveedor')) return quieto();

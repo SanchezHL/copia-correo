@@ -595,6 +595,9 @@ def _copiar(equipo, buzon, destino, aviso, progreso, parar):
     resumen["perdidos"] = 0
     buzon.parar = parar
     carpetas = buzon.carpetas()
+    existentes_en_origen = list(carpetas)
+    excluir = set(getattr(buzon, "excluir", ()))
+    carpetas = [(n,d) for n,d in carpetas if n not in excluir]
     # Gmail enseña las etiquetas como carpetas y todo se repite en "Todos":
     # se deja "Todos" para el final y solo se baja lo que no esté ya.
     todos = {n for n, uso in buzon.usos.items() if uso == "\\all"}
@@ -774,7 +777,7 @@ def _copiar(equipo, buzon, destino, aviso, progreso, parar):
               + (f"  ERROR: {fila['error']}" if "error" in fila else ""))
     # carpetas borradas o renombradas en el servidor: sus archivos dañados no tienen arreglo
     if carpetas and not buzon.ilegibles:
-        actuales = {nas.ruta(destino, n, d) for n, d in carpetas}
+        actuales = {nas.ruta(destino, n, d) for n, d in existentes_en_origen}
         for meta in nas.metas(destino):
             if meta.parent.relative_to(destino).as_posix() not in actuales:
                 resumen["perdidos"] += dar_de_baja_perdidos(

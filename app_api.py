@@ -203,6 +203,7 @@ def hacer_copia(ident, clave, conexion=cc.conectar, progreso=None, parar=None, p
                                         "¿Está conectado el disco?") from None
                 if shutil.disk_usage(carpeta).free < MARGEN_DISCO:
                     raise Aviso("No queda sitio en el disco de destino.")
+                sesion.excluir = buzon.get("excluir", [])
                 resumen = cc.copiar_buzon(sesion, carpeta, aviso=lambda t: None,
                                           progreso=progreso, parar=parar)
             finally:
@@ -739,7 +740,12 @@ class Api(extras_api.Extras):
                     self._claves[ident] = clave
         except (Aviso, OSError, RuntimeError) as error:
             return {"error": str(error)}
-        cambios = {"repetir": repetir, "hora": hora, "recordar": recordar, "agenda": agenda,
+        excluir = datos.get("excluir", buzon.get("excluir", []))
+        if not isinstance(excluir, list) or not all(isinstance(s, str) for s in excluir):
+            return {"error": "Selección de carpetas inválida."}
+        if excluir and limpieza:
+            return {"error": "Para limpiar automáticamente, incluye todas las carpetas."}
+        cambios = {"excluir": excluir, "repetir": repetir, "hora": hora, "recordar": recordar, "agenda": agenda,
                    "proteger": proteger, "limpieza": limpieza, "limpieza_previsto": previsto if limpieza else None}
         if repetir != buzon["repetir"]:
             cambios["programado_desde"] = datetime.now().isoformat(timespec="seconds")
@@ -1502,6 +1508,20 @@ class Api(extras_api.Extras):
         return {"correo": buzon["correo"], "carpetas": carpetas, "sucesos": historial.leer(ident)}
 
     # --- dentro de la copia --------------------------------------------------
+    def carpetas_copia(self, ident):
+        buzon = bz.buscar(ident)
+        if not buzon:
+            return []
+        base = ruta_larga(bz.carpeta_de(buzon))
+        filas = []
+        try:
+            for meta in nas.metas(base):
+                datos = json.loads(meta.read_text("utf8"))
+                filas.append(dict(partes=nas.segmentos(datos), nombre=datos["nombre_imap"]))
+        except (OSError, ValueError, KeyError):
+            return []
+        return filas
+
     def actualizar_indice(self, carpeta):
         import indice_local
         try:
