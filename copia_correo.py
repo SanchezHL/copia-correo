@@ -977,7 +977,28 @@ def huellas_por_uid(buzon, uids):
 def ya_presentes(buzon, carpeta):
     """Cuántos mensajes de cada (huella, tamaño) hay en una carpeta del destino."""
     _, uids = buzon.examinar(carpeta)
-    return Counter(huellas_por_uid(buzon, uids).values())
+    return huellas_por_uid(buzon, uids)
+
+
+def faltantes_exactos(buzon, copia, presentes):
+    # La cabecera solo reduce candidatos. Consumir cada UID como máximo una vez.
+    from collections import defaultdict
+    candidatos = defaultdict(list)
+    for uid, (huella, _) in presentes.items():
+        candidatos[huella].append(uid)
+    disponibles = Counter()
+    faltan = []
+    for ficha, huella, digest in copia:
+        for uid in candidatos.pop(huella, ()):
+            cuerpo = buzon.mensaje(uid)
+            if cuerpo is None:
+                raise RuntimeError("No se pudo contrastar el contenido del destino")
+            disponibles[huella, hashlib.sha256(normalizar(cuerpo)).digest()] += 1
+        if disponibles[huella, digest]:
+            disponibles[huella, digest] -= 1
+        else:
+            faltan.append(ficha)
+    return faltan
 
 
 def los_que_faltan(copia, destino):
@@ -1234,8 +1255,8 @@ def _restaurar(equipo, buzon, origen, aviso, solo_ultima, progreso, parar, solo=
                     continue
                 vistos.add(igual)
                 *_, cuerpo, huella = preparar(ficha)
-                copia.append((ficha, huella, len(cuerpo)))
-            faltan = los_que_faltan(copia, presentes)
+                copia.append((ficha, huella, hashlib.sha256(cuerpo).digest()))
+            faltan = faltantes_exactos(buzon, copia, presentes)
             omitidos += len(copia) - len(faltan)
             avance["hechos"] += len(copia) - len(faltan)
 
