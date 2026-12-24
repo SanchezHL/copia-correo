@@ -275,7 +275,7 @@ def _anotar_borrados(carpeta, tramo, siguen, lote, balance):
         c for c in _leer_json(carpeta / "presentes.json", []) if c not in idos])
 
 
-def _revision(m, uid, filtro):
+def _revision(m, uid, filtro, marcado=False):
     estado, datos = m.uid("FETCH", str(uid), "(UID FLAGS MODSEQ)")
     if estado != "OK":
         raise RuntimeError("No se pudieron comprobar las marcas")
@@ -289,7 +289,7 @@ def _revision(m, uid, filtro):
         if not flags or not revision:
             continue
         marcas = flags[1].lower().split()
-        if (b"\\deleted" in marcas or b"\\draft" in marcas
+        if ((b"\\deleted" in marcas) != marcado or b"\\draft" in marcas
                 or (filtro["conservar_destacados"] and b"\\flagged" in marcas)
                 or (filtro["solo_leidos"] and b"\\seen" not in marcas)):
             return None
@@ -298,6 +298,8 @@ def _revision(m, uid, filtro):
 
 
 def liberar(buzon, origen, claves, f, progreso=None, parar=None, vistas=None):
+    if not (origen / "resumen.json").is_file():
+        raise NoSePuede("Falta el resumen de la copia")
     with nas.escritor(origen):
         if not claves.keys() <= {m.parent.relative_to(origen).as_posix() for m in nas.metas(origen)}:
             raise ValueError("Carpeta de limpieza desconocida")
@@ -365,10 +367,15 @@ def _liberar(buzon, origen, claves, f, progreso, parar, vistas):
                                         "+FLAGS.SILENT", r"(\Deleted)")
                 if any(buzon.m.response("MODIFIED")[1] or []):
                     pedido = None
+                    _anotar(carpeta, [tramo[0][1]], lote, "cancelado")
                     balance["dudosos"] += 1
                     continue
                 if estado != "OK":
                     raise RuntimeError("el servidor no deja marcar los correos")
+                if _revision(buzon.m, tramo[0][0], f, marcado=True) is None:
+                    raise RuntimeError("Cambiaron las marcas durante la limpieza")
+                if not _asegurar(carpeta, tramo[0][2]):
+                    raise RuntimeError("Sin acceso a la copia verificada")
                 estado, _ = buzon.m.uid("EXPUNGE", conjunto)
                 if estado != "OK":
                     raise RuntimeError("el servidor no deja borrar los correos")

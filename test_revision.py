@@ -23,6 +23,22 @@ for _nombre in [n for n in dir(base.Pruebas) if n.startswith("test_")]:
 
 
 class Revision(Base):
+    def test_truncado_leve(self):
+        real = cc.Buzon.lote
+        def truncar(buzon, uids):
+            return {k: v[:-1] for k, v in real(buzon, uids).items()}
+        with mock.patch.object(cc.Buzon, "lote", truncar):
+            self.assertFalse(self.copiar_con()["completo"])
+        self.assertFalse(list(self.tmp.rglob("*.eml")))
+
+    def test_excluir_no_retira_historico(self):
+        self.copiar_con()
+        b = self.buzon(self.origen)
+        b.excluir = ["INBOX"]
+        r = cc.copiar_buzon(b, self.tmp / "a@b.c", aviso=lambda t: None)
+        self.assertNotIn("INBOX", [f["carpeta"] for f in r["carpetas"]])
+        self.assertEqual(cc.verificar(self.tmp, True)[0], 3)
+
     def test_descarga_por_lotes_y_en_paralelo(self):
         self.origen.carpetas = {"INBOX": [(correo(n), "", FECHA) for n in range(500)]}
         self.assertTrue(self.copiar_con()["completo"])

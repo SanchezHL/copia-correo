@@ -24,7 +24,7 @@ class Limpieza(base.Pruebas):
         datos.start()
         self.addCleanup(datos.stop)
         self.buzon_guardado = {"id": "a1", "correo": "a@b.c", "tipo": "otro", "servidor": "s",
-                               "usuario": "a@b.c", "limpieza": 12, "limpieza_previsto": 1}
+                               "usuario": "a@b.c", "limpieza": 12, "limpieza_confirmada": True, "limpieza_previsto": 1}
         for nombre, valor in (("buscar", lambda i: self.buzon_guardado),
                               ("carpeta_de", lambda b: self.tmp / "a@b.c"),
                               ("actualizar", lambda i, **c: self.buzon_guardado.update(c))):
@@ -54,6 +54,11 @@ class Limpieza(base.Pruebas):
     def test_se_para_si_va_a_borrar_mucho_mas_de_lo_normal(self):
         self.buzon_guardado["limpieza_previsto"] = -600
         self.assertIn("no ha borrado nada", app_api.limpiar("a1", "x"))
+        self.assertEqual([1, 2, 3], self.quedan())
+
+    def test_configuracion_heredada(self):
+        del self.buzon_guardado["limpieza_confirmada"]
+        self.assertIn("confirma", app_api.limpiar("a1", "x"))
         self.assertEqual([1, 2, 3], self.quedan())
 
     def test_apagada_no_hace_nada(self):

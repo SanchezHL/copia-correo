@@ -102,6 +102,9 @@ class Manejador(socketserver.StreamRequestHandler):
                     self.responder("* SEARCH " + " ".join(
                         str(n) for n, m in enumerate(mensajes, 1) if m is not None))
                 elif sub.upper() == "STORE":
+                    if getattr(self.server, "conflicto", False) and "UNCHANGEDSINCE" in args:
+                        self.responder(f"{etiqueta} OK [MODIFIED {args.split()[0]}] Cambio")
+                        continue
                     args = re.sub(r"\(UNCHANGEDSINCE \d+\) ", "", args)
                     uids, signo, _ = args.split(" ", 2)
                     self.server.ordenes.append("STORE" + signo[0])

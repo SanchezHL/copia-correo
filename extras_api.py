@@ -306,7 +306,7 @@ class Extras:
             if not destino or not os.path.isdir(destino):
                 return {"error": "La segunda copia no está conectada."}
         try:
-            with bz.bloqueo(ident):
+            with bz.bloqueo(ident), nas.escritor(carpeta):
                 if tambien_segunda:
                     segunda = extras.sitio_de(larga(destino), carpeta.name, ident)
                 cuantos, octetos = extras.rotar(carpeta, buzon["conservar"], quitar=True,

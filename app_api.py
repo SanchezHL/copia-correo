@@ -308,8 +308,10 @@ def limpiar(ident, clave, conexion=cc.conectar):
     Devuelve el problema que haya que avisar, o "". Ante cualquier duda no borra."""
     buzon = bz.buscar(ident)
     meses = (buzon or {}).get("limpieza")
-    if meses not in MESES_LIMPIEZA or buzon["tipo"] == "google":
+    if not meses or meses not in MESES_LIMPIEZA or buzon["tipo"] == "google":
         return ""
+    if not buzon.get("limpieza_confirmada") or buzon.get("excluir"):
+        return "Revisa las carpetas y confirma la limpieza en Ajustes."
     if buzon.get("alerta"):
         return ("La limpieza automática no ha borrado nada porque hay un aviso sin revisar: "
                 + buzon["alerta"]["texto"])
@@ -704,7 +706,7 @@ class Api(extras_api.Extras):
                                  "recordar la contraseña."}
             limpieza = 0
         proteger = datos.get("proteger", buzon.get("proteger", True)) is not False
-        if limpieza and (limpieza != buzon.get("limpieza") or proteger != buzon.get("proteger", True)):
+        if limpieza and (not buzon.get("limpieza_confirmada") or limpieza != buzon.get("limpieza") or proteger != buzon.get("proteger", True)):
             try:
                 _, carpeta = self._para_liberar(ident)
             except Aviso as error:
@@ -745,7 +747,7 @@ class Api(extras_api.Extras):
             return {"error": "Selección de carpetas inválida."}
         if excluir and limpieza:
             return {"error": "Para limpiar automáticamente, incluye todas las carpetas."}
-        cambios = {"excluir": excluir, "repetir": repetir, "hora": hora, "recordar": recordar, "agenda": agenda,
+        cambios = {"limpieza_confirmada": bool(limpieza), "excluir": excluir, "repetir": repetir, "hora": hora, "recordar": recordar, "agenda": agenda,
                    "proteger": proteger, "limpieza": limpieza, "limpieza_previsto": previsto if limpieza else None}
         if repetir != buzon["repetir"]:
             cambios["programado_desde"] = datetime.now().isoformat(timespec="seconds")

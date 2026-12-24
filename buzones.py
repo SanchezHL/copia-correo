@@ -191,7 +191,7 @@ def correo_de_carpeta(ruta):
 def en_su_unidad(destino):
     """Un disco USB cambia de letra de un ordenador a otro."""
     propia = portable()
-    if propia and not os.path.isdir(destino):
+    if propia and not str(destino).startswith(chr(92)*2) and not os.path.isdir(destino):
         movido = propia.drive + os.path.splitdrive(destino)[1]
         if os.path.isdir(movido):
             return movido

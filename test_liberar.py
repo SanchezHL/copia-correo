@@ -150,6 +150,11 @@ class Liberar(base.Pruebas):
         self.copiar()
         self.assertEqual(0, app_api.solo_en_la_copia(self.destino))
 
+    def test_cambio_durante_store(self):
+        self.origen.conflicto = True
+        self.assertEqual(self.liberar(self.filtro())["borrados"], 0)
+        self.assertNotIn("EXPUNGE", self.origen.ordenes)
+
     def test_sin_condstore_no_se_borra(self):
         self.origen.condstore = False
         self.assertEqual(0, self.liberar(self.filtro())["borrados"])
