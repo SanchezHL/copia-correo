@@ -767,7 +767,7 @@ def _copiar(equipo, buzon, destino, aviso, progreso, parar):
                                 except (RuntimeError, imaplib.IMAP4.error, *CORTES):
                                     pass
                             clave = f"{validez}-{uid}"
-                            roto = bool(ficha["tamano"] and len(cuerpo) < ficha["tamano"]) and cortado(cuerpo)
+                            roto = bool(ficha["tamano"] and len(cuerpo) < ficha["tamano"])
                             previo = indice.get(clave, {})
                             if roto and previo.get("cortado") and previo.get("sha256") == hashlib.sha256(cuerpo).hexdigest():
                                 roto = False  # dos descargas idénticas: el servidor no tiene más
@@ -1077,23 +1077,26 @@ def los_que_faltan(copia, destino, confirma=None):
     """De [(dato, huella, tamaño)], los que no están ya. Distingue correos que
     comparten cabeceras: si hay dos en la copia y uno en el destino, sube uno."""
     destino = Counter(destino)
+    if confirma is not None:
+        # Con confirmación nunca se descuenta solo por (huella, tamaño): dos correos
+        # distintos pueden compartir cabeceras y longitud exacta.
+        faltan = []
+        for dato, huella, tamano in copia:
+            parecido = next((c for c, n in destino.items() if n > 0 and c[0] == huella
+                             and (c[1] is None or abs(c[1] - tamano) <= max(64, tamano // 50))
+                             and confirma(dato, *c)), None)
+            if parecido:
+                destino[parecido] -= 1
+            else:
+                faltan.append((dato, huella, tamano))
+        return faltan
     resto = []
     for dato, huella, tamano in copia:
         if destino[huella, tamano] > 0:
             destino[huella, tamano] -= 1
         else:
             resto.append((dato, huella, tamano))
-    faltan = []
-    for dato, huella, tamano in resto:
-        # el servidor puede declarar un tamaño que no es exacto, pero parecido
-        parecido = next((c for c, n in destino.items() if n > 0 and c[0] == huella
-                         and (c[1] is None or abs(c[1] - tamano) <= max(64, tamano // 50))
-                         and (confirma is None or c[1] == tamano or confirma(dato, *c))), None)
-        if parecido:
-            destino[parecido] -= 1
-        else:
-            faltan.append((dato, huella, tamano))
-    return faltan
+    return resto
 
 
 # servidores que no dicen cuál es la de enviados: se reconoce por el nombre
@@ -1341,10 +1344,17 @@ def _restaurar(equipo, buzon, origen, aviso, solo_ultima, progreso, parar, solo=
                 vistos.add(igual)
                 *_, cuerpo, huella = preparar(ficha)
                 copia.append((ficha, huella, len(cuerpo)))
-            def confirma(ficha, huella, tamano, mapa=mapa, preparar=preparar):
+            usados_uid = set()
+
+            def confirma(ficha, huella, tamano, mapa=mapa, preparar=preparar, usados_uid=usados_uid):
                 local = contenido(preparar(ficha)[2])
-                return any(contenido(buzon.mensaje(u) or b"") == local
-                           for u, h in mapa.items() if h == (huella, tamano))
+                for u, h in mapa.items():
+                    if u in usados_uid or h != (huella, tamano):
+                        continue
+                    if contenido(buzon.mensaje(u) or b"") == local:
+                        usados_uid.add(u)
+                        return True
+                return False
 
             faltan = los_que_faltan(copia, presentes, confirma)
             omitidos += len(copia) - len(faltan)
