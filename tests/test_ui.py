@@ -10,7 +10,7 @@ from pathlib import Path
 import app
 import app_api
 
-UI = Path(os.environ.get("COPIA_UI") or Path(__file__).with_name("ui"))
+UI = Path(os.environ.get("COPIA_UI") or Path(__file__).resolve().parent.parent / "ui")
 CLAVE_MALA = "El usuario o la contraseña no son correctos para mail.mitienda.es."
 
 

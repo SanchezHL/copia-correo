@@ -96,7 +96,7 @@ class Catalogo(base.Pruebas):
         orden = ("import sys, viewer; print([m for m in ('app_api', 'liberar', 'extras_api', 'importar',"
                  " 'tareas') if m in sys.modules])")
         salida = subprocess.run([sys.executable, "-c", orden], capture_output=True, text=True,
-                                cwd=Path(__file__).parent)
+                                cwd=Path(__file__).resolve().parent.parent)
         self.assertEqual("[]", salida.stdout.strip(), salida.stderr)
 
     def test_solo_se_publica_para_quien_va_a_consultar_y_se_borra_con_la_copia(self):

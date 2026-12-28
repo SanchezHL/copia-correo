@@ -13,7 +13,7 @@ import test_copia_correo as base
 
 RARA = (b"Message-ID: <rara@x>\r\nSubject: hola\r\nContent-Type: text/plain; a*\r\n"
         b"\r\nx\r\n")  # con esta línea, el analizador de Python falla
-UI = Path(__file__).parent / "ui"
+UI = Path(__file__).resolve().parent.parent / "ui"
 
 
 def carpeta_con(raiz, crudo):

@@ -11,9 +11,11 @@ import zipfile
 import zlib
 from pathlib import Path
 
-from registro import VERSION
+AQUI = Path(__file__).resolve().parent.parent
+if str(AQUI) not in sys.path:
+    sys.path.insert(0, str(AQUI))
 
-AQUI = Path(__file__).parent
+from registro import VERSION
 
 LEEME = """Thebits Mail Backup {version}
 
@@ -129,7 +131,7 @@ if __name__ == "__main__":
     entrega.mkdir()
     setup = entrega / f"CopiaCorreo-Setup-{VERSION}.exe"
     subprocess.run([str(makensis), "/V2", "/INPUTCHARSET", "UTF8", f"/DVERSION={VERSION}",
-                    f"/DSALIDA={setup}", str(AQUI / "instalador.nsi")], cwd=AQUI, check=True)
+                    f"/DSALIDA={setup}", str(AQUI / "scripts" / "instalador.nsi")], cwd=AQUI, check=True)
     # la misma carpeta, sin instalar: portable.txt hace que todo se quede junto al programa
     portable = entrega / f"CopiaCorreo-portable-{VERSION}.zip"
     comprimir(AQUI / "dist" / "CopiaCorreo", portable, {"portable.txt":
