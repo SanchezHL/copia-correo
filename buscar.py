@@ -271,6 +271,8 @@ def buscar(origen, texto="", carpeta="", borrados=False, limite=100, dentro=Fals
 def _buscar(origen, texto, carpeta, borrados, limite, dentro, vigente, hilos, adjuntos, anio):
     palabras = _plano(texto).split()
     catalogo = CATALOGO(origen)
+    coinciden = (catalogo.buscar_ids(palabras, dentro=dentro)
+                 if (catalogo and palabras and hasattr(catalogo, "buscar_ids")) else None)
     hallados, carpetas, borrados_vistos, anios = [], [], set(), set()
     for meta, indice, mirar, estan in _leer_carpetas(origen):
         directorio, nombre = meta.parent.name, nombre_de_carpeta(meta)
@@ -301,7 +303,10 @@ def _buscar(origen, texto, carpeta, borrados, limite, dentro, vigente, hilos, ad
             if not datos or f"{clave}.eml" not in estan:
                 continue
             hallado = (ficha["_cuando"], directorio, nombre, clave, borrado, datos, ficha.get("sha256"))
-            if all(p in datos["_texto"] for p in palabras):
+            if coinciden is not None:
+                if _ident(hallado) in coinciden:
+                    hallados.append(hallado)
+            elif all(p in datos["_texto"] for p in palabras):
                 hallados.append(hallado)
             elif dentro:
                 faltan.append(hallado)
