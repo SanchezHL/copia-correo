@@ -353,7 +353,7 @@ def reparar(buzon, origen):
 def _tope(buzon):
     """Hasta qué cambio conoce el servidor esta carpeta (CONDSTORE), o None."""
     _, datos = buzon.m.response("HIGHESTMODSEQ")
-    texto = datos[-1] if datos and datos[-1] else b""
+    texto = (datos[-1] or b"").strip() if datos else b""
     return int(texto) if texto.isdigit() else None
 
 
