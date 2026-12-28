@@ -148,6 +148,37 @@ class Catalogo(base.Pruebas):
         self.assertTrue(catalogo.de_red("\\\\?\\UNC\\nas\\copias"))
         self.assertFalse(catalogo.de_red(self.tmp))
 
+    def test_fts5_busca_subcadenas_y_nombres_de_adjuntos(self):
+        catalogo.publicar(self.destino, {})
+        cat = catalogo.abrir(self.destino)
+        self.assertIsNotNone(cat)
+        # subcadena en cabecera (trigram) y término corto (<3 letras)
+        self.assertEqual(1, len(cat.buscar_ids(["0012"], dentro=False)))
+        self.assertEqual(1, len(cat.buscar_ids(["2024fac", "ac"], dentro=False)))
+        # búsqueda por nombre de adjunto en columna dedicada
+        self.assertEqual(1, len(cat.buscar_adjuntos("recibo.pdf")))
+        self.assertEqual(1, len(cat.buscar_adjuntos("RECIBO")))
+        self.assertEqual(0, len(cat.buscar_adjuntos("inexistente.pdf")))
+        ident = next(iter(cat.buscar_adjuntos("recibo.pdf")))
+        self.assertEqual("recibo.pdf", cat.adjuntos_de(ident))
+
+    def test_actualizacion_incremental_del_lector_no_redescarga_el_gz(self):
+        catalogo.publicar(self.destino, {"correo": "ana@ejemplo.test"})
+        cat = catalogo.abrir(self.destino)
+        self.assertIsNotNone(cat)
+        # añadimos un correo nuevo en el servidor y re-publicamos
+        entrada = next(iter(self.origen.carpetas.values()))
+        entrada.append((b"Subject: Nuevo incremental\r\nFrom: luis@ejemplo.test\r\n\r\nHola beta\r\n",
+                        "\\Seen", base.FECHA))
+        cc.copiar_buzon(self.buzon(self.origen), self.destino, aviso=lambda t: None)
+        catalogo.publicar(self.destino, {"correo": "ana@ejemplo.test"})
+        catalogo._ABIERTOS.clear()
+        with mock.patch.object(catalogo, "_descargar", side_effect=AssertionError("no debe redescargar")):
+            cat2 = catalogo.abrir(self.destino)
+        self.assertIsNotNone(cat2)
+        self.assertEqual(1, len(cat2.buscar_ids(["beta"], dentro=True)))
+        self.assertEqual(1, len(cat2.buscar_ids(["incremental"], dentro=False)))
+
 
 for nombre in [n for n in dir(base.Pruebas) if n.startswith("test_")]:
     setattr(Catalogo, nombre, None)  # las de la base ya se pasan en su archivo
