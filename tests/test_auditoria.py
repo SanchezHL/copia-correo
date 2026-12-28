@@ -94,10 +94,6 @@ class Auditoria(Con):
         self.assertEqual("D:\\x", bz.preferencias()["segunda"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_si_otra_conexion_ve_otra_numeracion_no_se_guarda_con_los_numeros_viejos(self):
         class Otra:
             validez = 99
@@ -114,6 +110,34 @@ if __name__ == "__main__":
         equipo = Equipo(buzon)
         with self.assertRaises(RuntimeError):
             list(cc.descargar(equipo, "INBOX", [1], {}))
+
+    def test_restaurar_mismas_cabeceras_y_mismo_tamano_distinto_cuerpo(self):
+        self.solo(mensaje(9, "AAAA"), mensaje(9, "BBBB"))
+        self.copia()
+        destino = base.Servidor({"INBOX": [(mensaje(9, "AAAA"), "", base.FECHA)]})
+        self.addCleanup(destino.server_close)
+        self.addCleanup(destino.shutdown)
+        r = cc.restaurar_buzon(self.sesion(destino), self.tmp / "suelta", aviso=lambda t: None)
+        self.assertEqual((1, 1, 0), r)
+
+    def test_truncado_170_a_168_terminado_en_salto_no_pasa_por_completo(self):
+        cab = b"Message-ID: <t@p>\r\nSubject: Test\r\n\r\n"
+        entero = cab + b"x" * (170 - len(cab) - 4) + b"\r\n\r\n"
+        self.assertEqual(170, len(entero))
+        self.solo(entero)
+        real = cc.Buzon.lote
+        with mock.patch.object(cc.Buzon, "lote", lambda s, u: {k: v[:168] for k, v in real(s, u).items()}), \
+                mock.patch.object(cc.Buzon, "mensaje", lambda s, u: entero[:168]):
+            resumen = self.copia()
+            self.assertFalse(resumen["completo"])
+            self.assertGreater(resumen["carpetas"][0]["fallos"], 0)
+        resumen_ok = self.copia()
+        self.assertTrue(resumen_ok["completo"])
+        self.assertEqual(entero, next((self.tmp / "suelta").rglob("*.eml")).read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()
 
 
 class Filtros(Con):
