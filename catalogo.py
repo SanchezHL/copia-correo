@@ -1,8 +1,10 @@
 """El índice que el programa de administración deja junto a cada copia para el de consulta.
 
 Leer miles de .eml por una VPN tarda horas. El administrador publica en la carpeta de
-la copia un solo archivo comprimido con remitentes, asuntos y texto; el programa de
-consulta lo descarga una vez y busca en su equipo. Solo abre el .eml que se quiere leer.
+la copia un solo archivo comprimido con remitentes, asuntos, cuerpo y nombres de adjuntos;
+el programa de consulta lo descarga una vez, busca con SQLite FTS5 (trigram) en su equipo
+y después actualiza de forma incremental las carpetas modificadas. Solo abre el .eml que
+se quiere leer.
 """
 import ctypes
 import gzip
@@ -21,21 +23,51 @@ import buscar
 import buzones as bz
 import copia_correo as cc
 
+# --- configuración y esquema ------------------------------------------------
+
 # cada versión con su nombre: quien esté descargando la anterior no impide publicar
 NOMBRE = re.compile(r"catalogo-[0-9a-f]{12}\.db\.gz")
 FICHA = "catalogo.json"
-FORMATO = 1
+FORMATO = 2
 CADA = 200            # correos leídos entre guardados: un corte no obliga a empezar de cero
 CADUCA = 20           # segundos entre miradas a la ficha
 
 ESQUEMA = """
-CREATE TABLE IF NOT EXISTS textos(id TEXT PRIMARY KEY, de TEXT, para TEXT, copia TEXT,
-    asunto TEXT, texto TEXT, adjuntos INTEGER);
-CREATE TABLE IF NOT EXISTS correos(dir TEXT, clave TEXT, id TEXT, sha TEXT, momento REAL,
-    borrado INTEGER, marcas TEXT, PRIMARY KEY(dir, clave));
-CREATE TABLE IF NOT EXISTS carpetas(dir TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS textos(
+    id TEXT PRIMARY KEY,
+    de TEXT,
+    para TEXT,
+    copia TEXT,
+    asunto TEXT,
+    texto TEXT,
+    adjuntos INTEGER,
+    adjuntos_nombres TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS correos(
+    dir TEXT,
+    clave TEXT,
+    id TEXT,
+    sha TEXT,
+    momento REAL,
+    borrado INTEGER,
+    marcas TEXT,
+    PRIMARY KEY(dir, clave)
+);
+CREATE TABLE IF NOT EXISTS carpetas(
+    dir TEXT PRIMARY KEY,
+    firma TEXT DEFAULT ''
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS textos_fts USING fts5(
+    id UNINDEXED,
+    cabeceras,
+    todo,
+    adjuntos_nombres,
+    tokenize='trigram'
+);
 """
 
+
+# --- rutas y utilidades -----------------------------------------------------
 
 def de_red(ruta):
     """¿Está en una carpeta compartida? Vale también para las unidades con letra."""
@@ -76,8 +108,36 @@ def _sha(ruta):
     return huella.hexdigest()
 
 
+def _firma_carpeta(carpeta):
+    """Firma de metadatos de una carpeta de copia para actualización incremental."""
+    salida = []
+    for ruta in (carpeta, carpeta / "indice.jsonl", carpeta / "presentes.json",
+                 carpeta / "carpeta.json", carpeta / "marcas.json"):
+        try:
+            st = ruta.stat()
+            salida.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            salida.append(None)
+    return json.dumps(salida)
+
+
+def _seguro(nombre):
+    """Lo que venga del índice no puede salirse de la carpeta de la copia."""
+    return bool(nombre) and not any(c in nombre for c in "\\/:") and nombre not in (".", "..")
+
+
+def _marcas_carpeta(carpeta):
+    try:
+        datos = json.loads((carpeta / "marcas.json").read_text(encoding="utf-8"))
+        return datos if isinstance(datos, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+# --- extracción e indexación FTS5 -------------------------------------------
+
 def _del_correo(ruta):
-    """(de, para, copia, asunto, texto, adjuntos) de un .eml, o None si no se puede leer."""
+    """(de, para, copia, asunto, texto, adjuntos, adjuntos_nombres) de un .eml, o None."""
     try:
         crudo = ruta.read_bytes()
     except OSError:
@@ -90,9 +150,109 @@ def _del_correo(ruta):
         texto, adjuntos = buscar._texto_de(crudo)
     except Exception:
         texto, adjuntos = "", []
+    nombres = " ".join(str(a) for a in adjuntos)
     return (*(str(cabeceras.get(c) or "") for c in ("de", "para", "copia", "asunto")),
-            buscar._plano(" ".join([texto[:buscar.MAX_HTML], *adjuntos])), int(bool(adjuntos)))
+            buscar._plano(" ".join([texto[:buscar.MAX_HTML], *adjuntos])),
+            int(bool(adjuntos)),
+            nombres)
 
+
+def _fila_fts(ident, de, para, copia, asunto, texto, adj_nombres):
+    cab = buscar._plano(" ".join((de, para, copia, asunto)))
+    adj = buscar._plano(adj_nombres)
+    todo = f"{cab} {texto}" if texto else cab
+    return ident, cab, todo, adj
+
+
+def _insertar_texto(db, ident, leido):
+    de, para, copia, asunto, texto, tiene_adj, adj_nombres = leido
+    db.execute("INSERT OR REPLACE INTO textos VALUES (?,?,?,?,?,?,?,?)",
+               (ident, de, para, copia, asunto, texto, tiene_adj, adj_nombres))
+    db.execute("DELETE FROM textos_fts WHERE id = ?", (ident,))
+    db.execute("INSERT INTO textos_fts VALUES (?,?,?,?)",
+               _fila_fts(ident, de, para, copia, asunto, texto, adj_nombres))
+
+
+def _migrar_si_falta(db):
+    """Garantiza que una base antigua tenga adjuntos_nombres, firma y textos_fts."""
+    cols_textos = {r[1] for r in db.execute("PRAGMA table_info(textos)")}
+    if cols_textos and "adjuntos_nombres" not in cols_textos:
+        db.execute("ALTER TABLE textos ADD COLUMN adjuntos_nombres TEXT DEFAULT ''")
+    cols_carpetas = {r[1] for r in db.execute("PRAGMA table_info(carpetas)")}
+    if cols_carpetas and "firma" not in cols_carpetas:
+        db.execute("ALTER TABLE carpetas ADD COLUMN firma TEXT DEFAULT ''")
+    db.executescript(ESQUEMA)
+    total_textos = db.execute("SELECT COUNT(*) FROM textos").fetchone()[0]
+    total_fts = db.execute("SELECT COUNT(*) FROM textos_fts").fetchone()[0]
+    if total_textos and total_fts != total_textos:
+        db.execute("DELETE FROM textos_fts")
+        filas = db.execute(
+            "SELECT id, de, para, copia, asunto, texto, adjuntos_nombres FROM textos"
+        ).fetchall()
+        db.executemany("INSERT INTO textos_fts VALUES (?,?,?,?)",
+                       [_fila_fts(*f) for f in filas])
+
+
+def _escapar_trigram(texto):
+    return '"' + texto.replace('"', '""') + '"'
+
+
+def _consulta_fts(palabras, columna):
+    """Devuelve (sql_where, params) combinando FTS5 trigram (>=3 letras) y LIKE (<3)."""
+    tri = [p for p in palabras if len(p) >= 3]
+    cortas = [p for p in palabras if len(p) < 3]
+    condiciones, params = [], []
+    if tri:
+        expresion = " AND ".join(f"{columna}: {_escapar_trigram(p)}" for p in tri)
+        condiciones.append("textos_fts MATCH ?")
+        params.append(expresion)
+    for c in cortas:
+        condiciones.append(f"{columna} LIKE ?")
+        params.append(f"%{c}%")
+    return " AND ".join(condiciones), params
+
+
+def _sincronizar_db(db, origen, parar=None):
+    """Sincroniza una base SQLite con la copia en disco leyendo solo lo nuevo o cambiado."""
+    _migrar_si_falta(db)
+    nuevos = 0
+    hechos = {f[0] for f in db.execute("SELECT id FROM textos")}
+    firmas_antes = dict(db.execute("SELECT dir, firma FROM carpetas").fetchall())
+    filas, carpetas_nuevas = [], []
+    for meta, _, mirar, estan in buscar._de_los_archivos(origen):
+        directorio = meta.parent.name
+        firma = _firma_carpeta(meta.parent)
+        carpetas_nuevas.append((directorio, firma))
+        marcas = _marcas_carpeta(meta.parent)
+        for clave, ficha, borrado in mirar:
+            if f"{clave}.eml" not in estan:
+                continue
+            sha = str(ficha.get("sha256") or "")
+            ident = sha or f"{directorio}/{clave}"
+            if ident not in hechos:
+                if parar and parar():
+                    db.commit()
+                    raise cc.Cancelado()
+                leido = _del_correo(meta.parent / f"{clave}.eml")
+                if leido is None:
+                    continue
+                _insertar_texto(db, ident, leido)
+                hechos.add(ident)
+                nuevos += 1
+                if nuevos % CADA == 0:
+                    db.commit()
+            filas.append((directorio, clave, ident, sha, ficha["_cuando"], int(borrado),
+                          str(marcas.get(clave, ficha.get("flags", "")))))
+    db.execute("DELETE FROM correos")
+    db.execute("DELETE FROM carpetas")
+    db.executemany("INSERT INTO correos VALUES (?,?,?,?,?,?,?)", filas)
+    db.executemany("INSERT INTO carpetas VALUES (?,?)", carpetas_nuevas)
+    db.execute("DELETE FROM textos WHERE id NOT IN (SELECT id FROM correos)")
+    db.execute("DELETE FROM textos_fts WHERE id NOT IN (SELECT id FROM textos)")
+    return filas, [d for d, _ in carpetas_nuevas], {d: f for d, f in carpetas_nuevas} != firmas_antes
+
+
+# --- publicación, apertura y limpieza ---------------------------------------
 
 def publicados(origen):
     """Los índices (y restos) que hay en esa carpeta."""
@@ -128,45 +288,11 @@ def publicar(origen, datos, parar=None):
     base = _local(origen, ".pub")
     try:
         with closing(sqlite3.connect(base)) as db:
-            db.executescript(ESQUEMA)
+            _migrar_si_falta(db)
     except sqlite3.DatabaseError:  # estropeado: se rehace
-        base.unlink()
+        base.unlink(missing_ok=True)
     with closing(sqlite3.connect(base)) as db, db:
-        db.executescript(ESQUEMA)
-        nuevos = 0
-        hechos = {f[0] for f in db.execute("SELECT id FROM textos")}
-        filas, carpetas = [], []
-        for meta, _, mirar, estan in buscar._de_los_archivos(origen):
-            directorio = meta.parent.name
-            carpetas.append(directorio)
-            try:
-                marcas = dict(json.loads((meta.parent / "marcas.json").read_text(encoding="utf-8")))
-            except (OSError, ValueError, TypeError):
-                marcas = {}
-            for clave, ficha, borrado in mirar:
-                if f"{clave}.eml" not in estan:
-                    continue
-                sha = str(ficha.get("sha256") or "")
-                ident = sha or f"{directorio}/{clave}"
-                if ident not in hechos:
-                    if parar and parar():
-                        db.commit()
-                        raise cc.Cancelado()
-                    leido = _del_correo(meta.parent / f"{clave}.eml")
-                    if leido is None:
-                        continue
-                    db.execute("INSERT INTO textos VALUES (?,?,?,?,?,?,?)", (ident, *leido))
-                    hechos.add(ident)
-                    nuevos += 1
-                    if nuevos % CADA == 0:
-                        db.commit()
-                filas.append((directorio, clave, ident, sha, ficha["_cuando"], int(borrado),
-                              str(marcas.get(clave, ficha.get("flags", "")))))
-        db.execute("DELETE FROM correos")
-        db.execute("DELETE FROM carpetas")
-        db.executemany("INSERT INTO correos VALUES (?,?,?,?,?,?,?)", filas)
-        db.executemany("INSERT INTO carpetas VALUES (?)", [(c,) for c in carpetas])
-        db.execute("DELETE FROM textos WHERE id NOT IN (SELECT id FROM correos)")
+        filas, carpetas, _ = _sincronizar_db(db, origen, parar=parar)
     huella = hashlib.sha256(json.dumps([FORMATO, carpetas, sorted(filas)]).encode("utf-8")).hexdigest()
     anterior = leer_ficha(origen) or {}
     nombre = str(anterior.get("archivo") or "")
@@ -208,16 +334,53 @@ def _ya_no_esta(origen):
         return False
 
 
-def abrir(origen):
+def _descargar(origen, ficha, local, anotado):
+    """Descarga y valida catalogo-<hash>.db.gz a local. Devuelve el nuevo sha o ''."""
+    comprimido, nuevo = _local(origen, ".gz.tmp"), _local(origen, ".db.tmp")
+    try:
+        shutil.copyfile(Path(origen) / ficha["archivo"], comprimido)
+        if _sha(comprimido) == ficha.get("sha256"):  # a medio publicar: se deja para luego
+            with gzip.open(comprimido, "rb") as entrada, open(nuevo, "wb") as salida:
+                shutil.copyfileobj(entrada, salida, 1 << 20)
+            os.replace(nuevo, local)
+            anotado.write_text(ficha["sha256"], encoding="ascii")
+            return ficha["sha256"]
+    except (OSError, EOFError, gzip.BadGzipFile):
+        pass  # sin red o a medias: vale el que hubiera
+    finally:
+        for resto in (comprimido, nuevo):
+            try:
+                resto.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return ""
+
+
+def _es_compatible(ruta):
+    try:
+        with closing(sqlite3.connect(ruta)) as db:
+            cols = {r[1] for r in db.execute("PRAGMA table_info(textos)")}
+            tablas = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            return "adjuntos_nombres" in cols and "textos_fts" in tablas
+    except sqlite3.DatabaseError:
+        return False
+
+
+def abrir(origen, forzar_descarga=False):
     with _CANDADO:
-        return _abrir(origen)
+        return _abrir(origen, forzar_descarga=forzar_descarga)
 
 
-def _abrir(origen):
-    """El índice publicado de esa copia, ya en este equipo. None si no hay ninguno."""
+def _abrir(origen, forzar_descarga=False):
+    """El índice publicado de esa copia, ya en este equipo. None si no hay ninguno.
+
+    - Primera vez (sin copia local): descarga un solo archivo comprimido del NAS.
+    - Actualizaciones posteriores: si ya hay copia local compatible, actualiza solo
+      los cambios incrementales sin volver a bajar el índice entero.
+    """
     clave = os.path.normcase(str(origen))
     visto = _ABIERTOS.get(clave)
-    if visto and time.monotonic() - visto[0] < CADUCA:
+    if not forzar_descarga and visto and time.monotonic() - visto[0] < CADUCA:
         return visto[1]
     local, anotado = _local(origen, ".db"), _local(origen, ".sha")
     try:
@@ -228,34 +391,22 @@ def _abrir(origen):
     if not ficha and tengo and _ya_no_esta(origen):
         olvidar(origen)
         tengo = ""
-    if (ficha and ficha.get("formato") == FORMATO and ficha.get("sha256") != tengo
-            and NOMBRE.fullmatch(str(ficha.get("archivo")))):
-        comprimido, nuevo = _local(origen, ".gz.tmp"), _local(origen, ".db.tmp")
-        try:
-            shutil.copyfile(Path(origen) / ficha["archivo"], comprimido)
-            if _sha(comprimido) == ficha.get("sha256"):  # a medio publicar: se deja para luego
-                with gzip.open(comprimido, "rb") as entrada, open(nuevo, "wb") as salida:
-                    shutil.copyfileobj(entrada, salida, 1 << 20)
-                os.replace(nuevo, local)
+    if ficha and ficha.get("formato") == FORMATO and ficha.get("sha256") != tengo:
+        if (not forzar_descarga and tengo and local.is_file() and _es_compatible(local)):
+            try:
+                Catalogo(local).actualizar_incremental(origen)
                 anotado.write_text(ficha["sha256"], encoding="ascii")
                 tengo = ficha["sha256"]
-        except (OSError, EOFError, gzip.BadGzipFile):
-            pass  # sin red o a medias: vale el que hubiera
-        finally:
-            for resto in (comprimido, nuevo):
-                try:
-                    resto.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            except (OSError, sqlite3.DatabaseError):
+                tengo = _descargar(origen, ficha, local, anotado) or tengo
+        elif NOMBRE.fullmatch(str(ficha.get("archivo"))):
+            tengo = _descargar(origen, ficha, local, anotado) or tengo
     catalogo = Catalogo(local) if tengo and local.is_file() else None
     _ABIERTOS[clave] = (time.monotonic(), catalogo)
     return catalogo
 
 
-def _seguro(nombre):
-    """Lo que venga del índice no puede salirse de la carpeta de la copia."""
-    return bool(nombre) and not any(c in nombre for c in "\\/:") and nombre not in (".", "..")
-
+# --- acceso al catálogo local -----------------------------------------------
 
 class Catalogo:
     """Responde lo que «buscar» preguntaría a los archivos de la copia."""
@@ -282,8 +433,30 @@ class Catalogo:
                  {f"{k}.eml" for k, _, _ in mirar}) for d, mirar in por_carpeta.items()]
 
     def textos(self, idents):
+        if not idents:
+            return {}
         marcas = ",".join("?" * len(idents))
         return dict(self._consulta(f"SELECT id, texto FROM textos WHERE id IN ({marcas})", idents))
+
+    def adjuntos_de(self, ident):
+        filas = self._consulta("SELECT adjuntos_nombres FROM textos WHERE id = ?", (ident,))
+        return filas[0][0] if filas and filas[0][0] else ""
+
+    def buscar_ids(self, palabras, dentro=False):
+        """IDs cuyos campos coinciden con todas las palabras usando SQLite FTS5 trigram."""
+        if not palabras:
+            return None
+        columna = "todo" if dentro else "cabeceras"
+        where, params = _consulta_fts(palabras, columna)
+        return {r[0] for r in self._consulta(f"SELECT id FROM textos_fts WHERE {where}", params)}
+
+    def buscar_adjuntos(self, texto):
+        """IDs cuyos nombres de adjunto contienen todas las palabras."""
+        palabras = buscar._plano(texto or "").split()
+        if not palabras:
+            return set()
+        where, params = _consulta_fts(palabras, "adjuntos_nombres")
+        return {r[0] for r in self._consulta(f"SELECT id FROM textos_fts WHERE {where}", params)}
 
     def con_adjuntos(self):
         return {i for i, in self._consulta("SELECT id FROM textos WHERE adjuntos = 1")}
@@ -291,3 +464,9 @@ class Catalogo:
     def tiene(self, carpeta, clave):
         return _seguro(carpeta) and _seguro(clave) and bool(self._consulta(
             "SELECT 1 FROM correos WHERE dir = ? AND clave = ?", (carpeta, clave)))
+
+    def actualizar_incremental(self, origen, parar=None):
+        """Actualiza solo las carpetas y correos que hayan cambiado respecto al índice local."""
+        with closing(sqlite3.connect(self.ruta)) as db, db:
+            filas, _, cambio = _sincronizar_db(db, Path(origen), parar=parar)
+        return {"indexados": len(filas), "cambio": cambio}
